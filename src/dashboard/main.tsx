@@ -2,10 +2,13 @@ import { ConvexProvider, ConvexReactClient, useQuery } from "convex/react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { createRoot } from "react-dom/client";
 import { api } from "../../convex/_generated/api";
-import { parseSnapshot, type PublicHit, type RunSnapshot } from "../domain/snapshot.ts";
+import { parseSnapshot, type RunSnapshot } from "../domain/snapshot.ts";
 import {
-  linesOf,
+  boardOf,
+  claimsOf,
+  findingOf,
   stateName,
+  stepLabel,
   swarmGraph,
   traceGraph,
   workerCounts,
@@ -26,7 +29,7 @@ function App() {
       .then((body: { convexUrl?: string }) => setConvexUrl(body.convexUrl ?? ""))
       .catch(() => setConvexUrl(""));
   }, []);
-  if (convexUrl === null) return <p className="page">Opening the floor…</p>;
+  if (convexUrl === null) return <p className="page">Opening TouchGrass…</p>;
   if (!convexUrl) return <Floor remote={null} convex={false} />;
   return (
     <ConvexProvider client={clientFor(convexUrl)}>
@@ -59,7 +62,9 @@ function Floor({ remote, convex }: { remote: unknown; convex: boolean }) {
 
   const remoteSnap = remote ? parseSnapshot(remote) : null;
   const snap = pickSnapshot(local, remoteSnap);
-  const lines = linesOf(snap);
+  const finding = findingOf(snap, prompt);
+  const claims = claimsOf(snap);
+  const lines = boardOf(snap);
   const counts = workerCounts(snap);
 
   useEffect(() => {
@@ -93,55 +98,40 @@ function Floor({ remote, convex }: { remote: unknown; convex: boolean }) {
 
   return (
     <main className="page">
-      <p className="eyebrow">The floor</p>
-      <h1>TouchGrass</h1>
-      <p className="leave">
-        This run checks the coupon in src/factory/cart.ts. The prompt is the label. It does not generate a new app.
-      </p>
       <form className="prompt" onSubmit={onSubmit}>
+        <p className="eyebrow">TouchGrass</p>
         <label htmlFor="prompt">Prompt</label>
-        <textarea id="prompt" value={prompt} onChange={(event) => setPrompt(event.target.value)} />
+        <textarea id="prompt" rows={2} value={prompt} onChange={(event) => setPrompt(event.target.value)} />
         <div className="row">
           <button type="submit" disabled={busy}>
             {busy ? "Swarm is working" : "Start the swarm"}
           </button>
           <span className="chip">{source}</span>
           <span className="live" aria-live="polite">
-            {snap ? stageLabel(snap.stage) : "Waiting for a prompt."}
+            {snap ? stepLabel(snap.stage) : "Waiting for a prompt."}
           </span>
         </div>
         {error ? <p className="form-error">{error}</p> : null}
       </form>
-      <section className="machine" aria-label="State machines">
-        <h2>Swarm</h2>
-        <p className="machine-note">
-          <span className="key forward">Forward</span>
-          <span className="key skip">Skip</span>
-          <span className="key stop">Stop</span>
-          The dark step is where this run is.
-        </p>
-        <MachineGraph graph={swarmGraph()} current={snap?.stage} marker="swarm-arrow" className="swarm" />
-        <h2>Workers</h2>
-        <p className="machine-note">A filled step has workers in it. The number is how many.</p>
-        <MachineGraph graph={workerGraph()} counts={counts} marker="worker-arrow" className="workers" />
-      </section>
-      <TearPanel snap={snap} />
+      <h1>{finding.headline}</h1>
+      {finding.detail ? <p className="detail">{finding.detail}</p> : null}
+      {finding.proof ? <p className="meta">{finding.proof}</p> : null}
       <div className="live-grid">
-        <section aria-label="Leads">
-          <h2>Leads</h2>
-          {lines.length === 0 ? <p className="empty">Start the swarm. Notes land here as each step settles.</p> : null}
+        <section aria-label="What held">
+          <h2>What held</h2>
+          {claims.length === 0 ? <p className="empty">Nothing has been checked yet.</p> : null}
           <ol className="leads">
-            {lines.map((line) => (
-              <li key={line.id} className={`lead tone-${line.tone}`}>
+            {claims.map((claim) => (
+              <li key={claim.id} className={`lead tone-${claim.tone}`}>
                 <span className="dot" aria-hidden="true" />
-                <span>{line.title}</span>
+                <span>{claim.text}</span>
               </li>
             ))}
           </ol>
         </section>
-        <section aria-label="Message board">
-          <h2>Message board</h2>
-          {lines.length === 0 ? <p className="empty">Start the swarm. Notes land here as each step settles.</p> : null}
+        <section aria-label="What they said">
+          <h2>What they said</h2>
+          {lines.length === 0 ? <p className="empty">The agents have not spoken yet.</p> : null}
           <ol className="board">
             {lines.map((line, index) => (
               <BoardCard key={line.id} line={line} index={index} />
@@ -149,6 +139,19 @@ function Floor({ remote, convex }: { remote: unknown; convex: boolean }) {
           </ol>
         </section>
       </div>
+      <section className="machine" aria-label="State machines">
+        <h2>How this run moved</h2>
+        <p className="machine-note">
+          <span className="key forward">Forward</span>
+          <span className="key skip">Skip</span>
+          <span className="key stop">Stop</span>
+          The dark step is where this run is.
+        </p>
+        <MachineGraph graph={swarmGraph()} current={snap?.stage} marker="swarm-arrow" className="swarm" />
+        <h2>Where the workers are</h2>
+        <p className="machine-note">A filled step has workers in it. The number is how many.</p>
+        <MachineGraph graph={workerGraph()} counts={counts} marker="worker-arrow" className="workers" />
+      </section>
     </main>
   );
 }
@@ -160,37 +163,19 @@ function BoardCard({ line, index }: { line: BoardLine; index: number }) {
       className={index === 0 ? "board-card lead-card" : "board-card"}
       style={{ animationDelay: `${delay}ms` }}
     >
-      <span className="voice">{line.voice}</span>
+      <span className="voice">{roleOf(line)}</span>
       <strong>{line.title}</strong>
-      <p>{line.body}</p>
+      {line.body ? <p>{line.body}</p> : null}
     </li>
   );
 }
 
-function TearPanel({ snap }: { snap: RunSnapshot | null }) {
-  const hit = snap?.verification[0];
-  return (
-    <section className="tear" aria-label="Tear">
-      <h2>Tear</h2>
-      {hit ? <TearHit hit={hit} /> : <p>{snap?.stage === "verification" ? "Shrinking the coupon property." : "Tear has not run."}</p>}
-    </section>
-  );
-}
-
-function TearHit({ hit }: { hit: PublicHit }) {
-  const stats = [
-    hit.runs > 0 ? `${hit.runs} runs` : "",
-    `${hit.shrinkTrials} shrink trials`,
-    hit.replay,
-  ].filter(Boolean);
-  return (
-    <article className={hit.status === "shrunk_failure" ? "tear-hit fail" : "tear-hit"}>
-      <strong>{hit.status === "shrunk_failure" ? "Shrunk failure" : "Property passed"}</strong>
-      <p>{hit.property}</p>
-      {hit.counterexample ? <p className="mono">{hit.counterexample}</p> : null}
-      <p className="meta">{stats.join(" · ")}</p>
-    </article>
-  );
+function roleOf(line: BoardLine): string {
+  if (line.voice === "scout") return "Scout";
+  if (line.voice === "worker") return line.title.replace(/ stopped$/, "");
+  if (line.voice === "synthesis") return "What held";
+  if (line.voice === "tear") return "Check";
+  return "Stopped";
 }
 
 function MachineGraph({
@@ -273,12 +258,6 @@ function MachineGraph({
 function graphLabel(graph: Graph, current: string | undefined): string {
   const names = graph.nodes.map((node) => stateName(node.id)).join(", ");
   return current ? `On ${stateName(current)}. Steps ${names}.` : `Steps ${names}.`;
-}
-
-function stageLabel(stage: string): string {
-  if (stage === "done") return "Ready to read.";
-  if (stage === "failed") return "The run stopped.";
-  return `On ${stateName(stage)}.`;
 }
 
 function pickSnapshot(local: RunSnapshot | null, remote: RunSnapshot | null): RunSnapshot | null {

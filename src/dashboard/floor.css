@@ -33,7 +33,7 @@ button, textarea { font: inherit; color: inherit; }
 .page {
   max-width: 1120px;
   margin: 0 auto;
-  padding: 32px 20px 64px;
+  padding: 12px 20px 48px;
 }
 
 .eyebrow {
@@ -46,12 +46,13 @@ button, textarea { font: inherit; color: inherit; }
 }
 
 h1 {
-  margin: 0;
+  margin: 14px 0 0;
   font-family: Fraunces, Palatino, serif;
   font-weight: 560;
-  font-size: clamp(3.4rem, 8vw, 5.4rem);
-  letter-spacing: -0.04em;
-  line-height: 0.88;
+  font-size: clamp(2rem, 4vw, 3.1rem);
+  letter-spacing: -0.03em;
+  line-height: 1.08;
+  overflow-wrap: break-word;
 }
 
 h2 {
@@ -61,23 +62,23 @@ h2 {
   font-weight: 560;
 }
 
-.leave {
-  max-width: 40rem;
-  margin: 12px 0 0;
-  font-size: 1.15rem;
+.detail {
+  max-width: 42rem;
+  margin: 8px 0 0;
+  font-size: 1.08rem;
 }
 
 .prompt {
   display: grid;
-  gap: 10px;
-  margin: 22px 0 18px;
+  gap: 6px;
+  margin: 0;
 }
 
 textarea {
   width: 100%;
-  min-height: 88px;
+  min-height: 0;
   resize: vertical;
-  padding: 12px 14px;
+  padding: 8px 12px;
   border: 1px solid var(--sod);
   border-radius: 2px 16px 16px 2px;
   background: var(--bench);
@@ -119,14 +120,14 @@ button:disabled {
 
 .live { min-height: 1.4em; }
 
-.machine, .tear, .live-grid section {
+.live-grid section, .machine {
   background: var(--bench);
   border: 1px solid var(--line);
   border-radius: 16px;
-  padding: 16px 16px 12px;
+  padding: 14px 16px 12px;
 }
 
-.machine { margin-top: 8px; }
+.machine { margin-top: 16px; }
 
 .machine-note {
   display: flex;
@@ -226,24 +227,11 @@ button:disabled {
 .state.now text { fill: var(--sprout); }
 .state text.count { font-size: 13px; font-weight: 500; }
 
-.tear { margin-top: 16px; }
-
-.tear-hit {
-  margin: 0;
-  padding: 10px 12px;
-  border-left: 4px solid var(--moss);
-  background: color-mix(in srgb, var(--sprout) 55%, white);
-}
-
-.tear-hit.fail { border-left-color: var(--clay); }
-.tear-hit p { margin: 4px 0 0; }
-.tear-hit strong { display: block; }
-
 .live-grid {
   display: grid;
   grid-template-columns: 0.8fr 1.2fr;
   gap: 16px;
-  margin-top: 16px;
+  margin-top: 14px;
 }
 
 .leads, .board {
@@ -269,6 +257,7 @@ button:disabled {
 }
 
 .tone-ruled-out .dot { background: var(--held); }
+.tone-open .dot { background: var(--moss); }
 .tone-fail .dot { background: var(--clay); }
 .tone-pass .dot { background: var(--water); }
 
@@ -287,8 +276,7 @@ button:disabled {
   display: block;
   font-family: "IBM Plex Mono", ui-monospace, monospace;
   font-size: 11px;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  letter-spacing: 0.04em;
   color: var(--water);
 }
 
@@ -299,13 +287,13 @@ button:disabled {
 
 .empty { margin: 0; color: var(--held); }
 
-.meta, .mono {
+.meta {
+  margin: 6px 0 0;
   font-family: "IBM Plex Mono", ui-monospace, monospace;
   font-size: 13px;
   overflow-wrap: anywhere;
+  color: var(--held);
 }
-
-.meta { color: var(--held); }
 
 @keyframes board-in {
   from { opacity: 0; transform: translateY(6px); }

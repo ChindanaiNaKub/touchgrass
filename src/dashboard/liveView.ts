@@ -203,52 +203,117 @@ export function workerCounts(snap: RunSnapshot | null): WorkerCounts {
   return counts;
 }
 
-export function linesOf(snap: RunSnapshot | null): BoardLine[] {
+const stepLabels: Record<string, string> = {
+  idle: "Ready",
+  scout: "Looking at the code",
+  workers: "Reading the coupon",
+  synthesis: "Deciding what held",
+  verification: "Proving it",
+  done: "Done",
+  failed: "Stopped",
+};
+
+export function stepLabel(stage: string): string {
+  return stepLabels[stage] ?? stage;
+}
+
+export function findingOf(
+  snap: RunSnapshot | null,
+  prompt: string,
+): { headline: string; detail: string; proof: string; status: "idle" | "running" | "found" | "clear" | "stopped" } {
+  if (!snap || (snap.stage === "idle" && snap.workers.length === 0)) {
+    return {
+      headline: prompt,
+      detail: "This checks the coupon already in this repo. The result stays on this screen.",
+      proof: "",
+      status: "idle",
+    };
+  }
+  if (snap.stage === "failed" && snap.failure) {
+    return { headline: "This run stopped", detail: snap.failure, proof: "", status: "stopped" };
+  }
+  const hit = snap.verification[0];
+  if (hit?.status === "shrunk_failure") {
+    return {
+      headline: snap.hypotheses[0]?.text || "A check failed",
+      detail: caseSentence(hit.counterexample),
+      proof: proofOf(hit),
+      status: "found",
+    };
+  }
+  if (hit?.status === "pass") {
+    return {
+      headline: "The check passed",
+      detail: hit.property,
+      proof: proofOf(hit),
+      status: "clear",
+    };
+  }
+  return { headline: prompt, detail: stepSentence(snap), proof: "", status: "running" };
+}
+
+export function caseSentence(counterexample: string): string {
+  if (!counterexample) return "";
+  const coupon = couponFields(counterexample);
+  if (coupon) return `A ${coupon.unitCents} cent item at ${coupon.percentOff}% off.`;
+  return `Smallest failing case: ${counterexample}`;
+}
+
+export function claimsOf(snap: RunSnapshot | null): { id: string; text: string; tone: "pass" | "open" | "fail" }[] {
+  if (!snap || snap.stage === "idle") return [];
+  const failed = snap.verification.some((hit) => hit.status === "shrunk_failure");
+  return [
+    ...snap.promoted.map((claim) => ({ id: `claim:${claim.id}`, text: claim.text, tone: "pass" as const })),
+    ...snap.hypotheses.map((claim) => ({
+      id: `claim:${claim.id}`,
+      text: claim.text,
+      tone: failed ? ("fail" as const) : ("open" as const),
+    })),
+  ];
+}
+
+export function boardOf(snap: RunSnapshot | null): BoardLine[] {
   if (!snap || (snap.stage === "idle" && snap.workers.length === 0)) return [];
   const lines: BoardLine[] = [];
   const scoutFailed = snap.stage === "failed" && snap.brief.length === 0;
+  const looked = lookedAt(snap.brief);
   lines.push({
     id: "scout",
     voice: "scout",
-    title: "Scout",
-    body: scoutFailed ? snap.failure : snap.brief || "Mapped the factory",
+    title: looked.title,
+    body: scoutFailed ? snap.failure : looked.body,
     tone: scoutFailed ? "ruled-out" : "note",
   });
   for (const worker of snap.workers) {
-    if (worker.status === "queued") continue;
+    if (worker.status !== "rejected") continue;
+    const title = `${capitalize(worker.angle)} stopped`;
     lines.push({
       id: `worker:${worker.id}`,
       voice: "worker",
-      title: worker.angle,
-      body: worker.error || notesHeld(worker.heldBack),
-      tone: worker.status === "rejected" ? "ruled-out" : "note",
+      title,
+      body: restates(worker.error, title) ? "" : worker.error,
+      tone: "ruled-out",
     });
   }
   if (snap.synthesis) {
     lines.push({
       id: "synthesis",
       voice: "synthesis",
-      title: "Synthesis",
-      body: snap.synthesis,
+      title: snap.synthesis,
+      body: "",
       tone: "note",
     });
   }
-  for (const claim of [...snap.promoted, ...snap.hypotheses]) {
+  const hit = snap.verification[0];
+  if (hit) {
+    const failed = hit.status === "shrunk_failure";
+    const sentence = caseSentence(hit.counterexample);
     lines.push({
-      id: `claim:${claim.id}`,
-      voice: "synthesis",
-      title: claim.text,
-      body: claim.evidence,
-      tone: claim.status === "contradicted" ? "ruled-out" : "note",
-    });
-  }
-  for (const hit of snap.verification) {
-    lines.push({
-      id: `tear:${hit.property}`,
+      id: `check:${hit.property}`,
       voice: "tear",
-      title: "Tear",
-      body: tearBody(hit),
-      tone: hit.status === "shrunk_failure" ? "fail" : "pass",
+      title: failed ? sentence || "Found a failing case" : "The check passed",
+      body: failed ? "" : hit.property,
+      tone: failed ? "fail" : "pass",
     });
   }
   if (snap.failure && snap.brief) {
@@ -263,19 +328,50 @@ export function linesOf(snap: RunSnapshot | null): BoardLine[] {
   return lines;
 }
 
-function notesHeld(count: number): string {
-  return count === 1 ? "1 note held" : `${count} notes held`;
+function stepSentence(snap: RunSnapshot): string {
+  if (snap.stage === "scout") return "Looking at the code.";
+  if (snap.stage === "workers") return "Reading the coupon from five angles.";
+  if (snap.stage === "synthesis") return "Deciding which claims held.";
+  if (snap.stage === "verification") return "Proving the risky claim.";
+  if (snap.stage === "done") return snap.synthesis || "Done.";
+  if (snap.stage === "failed") return "Stopped.";
+  return "Ready.";
 }
 
-function tearBody(hit: PublicHit): string {
-  const parts = [hit.property];
-  if (hit.counterexample) parts.push(hit.counterexample);
-  const stats: string[] = [];
-  if (hit.runs > 0) stats.push(`${hit.runs} runs`);
-  stats.push(`${hit.shrinkTrials} shrink trials`);
-  if (hit.replay) stats.push(hit.replay);
-  parts.push(stats.join(" · "));
-  return parts.join("\n");
+function proofOf(hit: PublicHit): string {
+  if (hit.shrinkTrials > 0) return `${hit.shrinkTrials} smaller cases`;
+  if (hit.runs > 0) return `${hit.runs} runs`;
+  return "";
+}
+
+function lookedAt(brief: string): { title: string; body: string } {
+  const files = brief.split(",").map((file) => file.trim()).filter(Boolean);
+  const cart = files.find((file) => file.endsWith("cart.ts"));
+  if (cart) return { title: "Looked at the coupon", body: cart };
+  if (files.length === 0) return { title: "Looked at the code", body: "Mapped the factory" };
+  return { title: "Looked at the code", body: files[0] ?? brief };
+}
+
+function restates(error: string, title: string): boolean {
+  const plain = error.toLowerCase().replaceAll(" worker ", " ");
+  return plain === title.toLowerCase();
+}
+
+function couponFields(text: string): { unitCents: number; percentOff: number } | null {
+  try {
+    const value: unknown = JSON.parse(text);
+    if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
+    if (!("unitCents" in value) || !("percentOff" in value)) return null;
+    const { unitCents, percentOff } = value;
+    if (typeof unitCents !== "number" || typeof percentOff !== "number") return null;
+    return { unitCents, percentOff };
+  } catch {
+    return null;
+  }
+}
+
+function capitalize(angle: string): string {
+  return angle ? angle.charAt(0).toUpperCase() + angle.slice(1) : angle;
 }
 
 function namedEdges(machine: Parameters<typeof edgesOf>[0]): GraphEdge[] {

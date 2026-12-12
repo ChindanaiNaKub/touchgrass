@@ -1,5 +1,19 @@
 import { expect, test } from "bun:test";
-import { linesOf, swarmGraph, traceGraph, viewBoxOf, workerCounts, workerGraph, type Graph, type GraphNode, type TracedEdge } from "./liveView.ts";
+import {
+  boardOf,
+  caseSentence,
+  claimsOf,
+  findingOf,
+  stepLabel,
+  swarmGraph,
+  traceGraph,
+  viewBoxOf,
+  workerCounts,
+  workerGraph,
+  type Graph,
+  type GraphNode,
+  type TracedEdge,
+} from "./liveView.ts";
 import type { RunSnapshot } from "../domain/snapshot.ts";
 
 test("arrows stay inside the card and off the steps", () => {
@@ -63,62 +77,190 @@ test("the worker graph draws start, fulfill, and reject", () => {
   expect(edges).toContainEqual({ from: "running", event: "REJECT", to: "rejected" });
 });
 
-test("an idle run has no notes", () => {
-  expect(linesOf(null)).toEqual([]);
-  expect(linesOf(snap({ stage: "idle", workers: [] }))).toEqual([]);
+test("an idle run has no claims and no conversation", () => {
+  expect(boardOf(null)).toEqual([]);
+  expect(claimsOf(null)).toEqual([]);
+  expect(boardOf(snap({ stage: "idle", workers: [] }))).toEqual([]);
+  expect(claimsOf(snap({ stage: "idle" }))).toEqual([]);
+  expect(findingOf(null, "Check the coupon")).toEqual({
+    headline: "Check the coupon",
+    detail: "This checks the coupon already in this repo. The result stays on this screen.",
+    proof: "",
+    status: "idle",
+  });
+  expect(findingOf(snap({ stage: "idle", workers: [], prompt: "stored" }), "Check the coupon").headline).toBe(
+    "Check the coupon",
+  );
 });
 
-test("a settled run lists scout, settled workers, the hypothesis, and the shrunk tear", () => {
-  const lines = linesOf(
-    snap({
-      stage: "done",
-      brief: "src/factory/cart.ts",
-      workers: [
-        { id: "implementation", angle: "implementation", status: "fulfilled", heldBack: 1, error: "" },
-        { id: "tests", angle: "tests", status: "queued", heldBack: 0, error: "" },
-        { id: "docs", angle: "docs", status: "rejected", heldBack: 0, error: "docs worker stopped" },
-      ],
-      synthesis: "A full discount still leaves a remainder, so Tear runs.",
-      hypotheses: [
-        {
-          id: "full",
-          text: "100% off still leaves a remainder",
-          evidence: "quote(500¢, 100%) = 1",
-          status: "hypothesis",
-        },
-      ],
-      verification: [
-        {
-          property: "A coupon quote stays inside the subtotal",
-          status: "shrunk_failure",
-          counterexample: '{"unitCents":1}',
-          replay: "tpbt1_test",
-          runs: 12,
-          shrinkTrials: 4,
-        },
-      ],
-    }),
-  );
+test("a settled run says what failed, who stopped, and what held", () => {
+  const settled = snap({
+    stage: "done",
+    brief: "src/factory/cart.ts",
+    workers: [
+      { id: "implementation", angle: "implementation", status: "fulfilled", heldBack: 1, error: "" },
+      { id: "tests", angle: "tests", status: "queued", heldBack: 0, error: "" },
+      { id: "docs", angle: "docs", status: "rejected", heldBack: 0, error: "docs worker stopped" },
+    ],
+    synthesis: "An empty cart quotes 0. A full discount still leaves a remainder, so that claim gets proved.",
+    promoted: [
+      {
+        id: "bound",
+        text: "The quote stays inside the subtotal",
+        evidence: "fast-check",
+        status: "verified",
+      },
+    ],
+    hypotheses: [
+      {
+        id: "full",
+        text: "100% off still leaves a remainder",
+        evidence: "quote(500¢, 100%) = 1",
+        status: "hypothesis",
+      },
+    ],
+    verification: [
+      {
+        property: "A coupon quote stays inside the subtotal",
+        status: "shrunk_failure",
+        counterexample: '{"unitCents":1,"percentOff":100}',
+        replay: "tpbt1_test",
+        runs: 12,
+        shrinkTrials: 4,
+      },
+    ],
+  });
+  const lines = boardOf(settled);
   expect(lines.map((line) => line.title)).toEqual([
-    "Scout",
-    "implementation",
-    "docs",
-    "Synthesis",
-    "100% off still leaves a remainder",
-    "Tear",
+    "Looked at the coupon",
+    "Docs stopped",
+    "An empty cart quotes 0. A full discount still leaves a remainder, so that claim gets proved.",
+    "A 1 cent item at 100% off.",
   ]);
-  expect(lines.map((line) => line.tone)).toEqual(["note", "note", "ruled-out", "note", "note", "fail"]);
-  expect(lines[1]?.body).toBe("1 note held");
-  expect(lines[2]?.body).toBe("docs worker stopped");
-  expect(lines[5]?.body).toBe(
-    'A coupon quote stays inside the subtotal\n{"unitCents":1}\n12 runs · 4 shrink trials · tpbt1_test',
-  );
+  expect(lines.map((line) => `${line.title}\n${line.body}`).join("\n")).not.toContain("Tear");
+  expect(lines.map((line) => `${line.title}\n${line.body}`).join("\n")).not.toContain("1 note held");
+  expect(lines.map((line) => line.tone)).toEqual(["note", "ruled-out", "note", "fail"]);
+  expect(lines[0]?.body).toBe("src/factory/cart.ts");
+  expect(lines[1]?.body).toBe("");
+  expect(lines[3]?.body).toBe("");
+  expect(claimsOf(settled)).toEqual([
+    { id: "claim:bound", text: "The quote stays inside the subtotal", tone: "pass" },
+    { id: "claim:full", text: "100% off still leaves a remainder", tone: "fail" },
+  ]);
+  expect(findingOf(settled, "Check the coupon")).toEqual({
+    headline: "100% off still leaves a remainder",
+    detail: "A 1 cent item at 100% off.",
+    proof: "4 smaller cases",
+    status: "found",
+  });
+});
+
+test("a passed check names the property and leaves open claims open", () => {
+  const passed = snap({
+    stage: "done",
+    brief: "src/factory/cart.ts",
+    synthesis: "The quote stays inside the subtotal.",
+    hypotheses: [{ id: "maybe", text: "Zero still pays", evidence: "", status: "hypothesis" }],
+    verification: [
+      {
+        property: "A coupon quote stays inside the subtotal",
+        status: "pass",
+        counterexample: "",
+        replay: "",
+        runs: 20,
+        shrinkTrials: 0,
+      },
+    ],
+  });
+  expect(findingOf(passed, "Check the coupon")).toEqual({
+    headline: "The check passed",
+    detail: "A coupon quote stays inside the subtotal",
+    proof: "20 runs",
+    status: "clear",
+  });
+  expect(boardOf(passed).find((line) => line.voice === "tear")).toEqual({
+    id: "check:A coupon quote stays inside the subtotal",
+    voice: "tear",
+    title: "The check passed",
+    body: "A coupon quote stays inside the subtotal",
+    tone: "pass",
+  });
+  expect(claimsOf(passed)).toEqual([{ id: "claim:maybe", text: "Zero still pays", tone: "open" }]);
 });
 
 test("a failed scout with no brief is ruled out", () => {
-  expect(linesOf(snap({ stage: "failed", brief: "", failure: "no files", workers: [] }))).toEqual([
-    { id: "scout", voice: "scout", title: "Scout", body: "no files", tone: "ruled-out" },
+  const failed = snap({ stage: "failed", brief: "", failure: "no files", workers: [] });
+  expect(boardOf(failed)).toEqual([
+    { id: "scout", voice: "scout", title: "Looked at the code", body: "no files", tone: "ruled-out" },
   ]);
+  expect(findingOf(failed, "Check the coupon")).toEqual({
+    headline: "This run stopped",
+    detail: "no files",
+    proof: "",
+    status: "stopped",
+  });
+});
+
+test("a failure after a brief is its own stopped line", () => {
+  const stopped = snap({ stage: "failed", brief: "src/factory/cart.ts", failure: "disk full", workers: [] });
+  expect(boardOf(stopped).at(-1)).toEqual({
+    id: "failure",
+    voice: "run",
+    title: "Stopped",
+    body: "disk full",
+    tone: "ruled-out",
+  });
+});
+
+test("a run in progress uses the step sentence", () => {
+  expect(findingOf(snap({ stage: "workers" }), "Check the coupon")).toEqual({
+    headline: "Check the coupon",
+    detail: "Reading the coupon from five angles.",
+    proof: "",
+    status: "running",
+  });
+  expect(findingOf(snap({ stage: "scout" }), "Check the coupon").detail).toBe("Looking at the code.");
+  expect(findingOf(snap({ stage: "synthesis" }), "Check the coupon").detail).toBe("Deciding which claims held.");
+  expect(findingOf(snap({ stage: "verification" }), "Check the coupon").detail).toBe("Proving the risky claim.");
+  expect(findingOf(snap({ stage: "done", synthesis: "" }), "Check the coupon").detail).toBe("Done.");
+  expect(findingOf(snap({ stage: "done", synthesis: "Nothing risky." }), "Check the coupon").detail).toBe(
+    "Nothing risky.",
+  );
+  expect(findingOf(snap({ stage: "failed", failure: "" }), "Check the coupon").detail).toBe("Stopped.");
+});
+
+test("a coupon case is a sentence and any other case stays quoted", () => {
+  expect(caseSentence('{"unitCents":500,"percentOff":100}')).toBe("A 500 cent item at 100% off.");
+  expect(caseSentence('{"unitCents":1}')).toBe('Smallest failing case: {"unitCents":1}');
+  expect(caseSentence("")).toBe("");
+  expect(findingOf(
+    snap({
+      stage: "done",
+      hypotheses: [],
+      verification: [
+        {
+          property: "bounds",
+          status: "shrunk_failure",
+          counterexample: "",
+          replay: "",
+          runs: 0,
+          shrinkTrials: 0,
+        },
+      ],
+    }),
+    "Check the coupon",
+  ).headline).toBe("A check failed");
+});
+
+test("the status line names the step in plain words", () => {
+  expect(stepLabel("idle")).toBe("Ready");
+  expect(stepLabel("scout")).toBe("Looking at the code");
+  expect(stepLabel("workers")).toBe("Reading the coupon");
+  expect(stepLabel("synthesis")).toBe("Deciding what held");
+  expect(stepLabel("verification")).toBe("Proving it");
+  expect(stepLabel("done")).toBe("Done");
+  expect(stepLabel("failed")).toBe("Stopped");
+  expect(stepLabel("mystery")).toBe("mystery");
 });
 
 test("worker counts are the numbers on the worker machine", () => {

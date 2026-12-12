@@ -64,14 +64,9 @@ export async function synthesize(reports: readonly WorkerReport[]): Promise<Synt
       status: "hypothesis",
     });
   }
-  const notes = reports.reduce((sum, report) => sum + report.claims.length, 0);
-  const stopped = reports.filter((report) => report.status === "rejected").map((report) => report.angle);
-  const synthesis = [
-    `Read ${notes} worker notes and held them back.`,
-    stopped.length > 0 ? `${stopped.join(", ")} stopped. The rest settled.` : "Every worker settled.",
+  const synthesis =
     hypotheses.length > 0
-      ? "Spot checks passed for an empty cart and a zero discount. A full discount still leaves a remainder, so Tear runs."
-      : "Spot checks passed. Nothing risky enough to verify.",
-  ].join(" ");
+      ? "An empty cart quotes 0. Zero percent off leaves the price. A full discount still leaves a remainder, so that claim gets proved."
+      : "An empty cart quotes 0. Zero percent off leaves the price.";
   return { synthesis, promoted, hypotheses, needsVerification: hypotheses.length > 0 };
 }
