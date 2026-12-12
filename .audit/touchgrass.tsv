@@ -1,0 +1,9 @@
+ts	phase	decision	why	evidence	result
+2026-12-12T05:53:08Z	frame	Built the smallest loop that pastes a prompt, runs four stages, and shows only checked results	The repo was empty and the PRD is a hackathon MVP	README.md	open
+2026-12-12T05:53:08Z	design	Convex stores the run and XState is the only transition function	The user can leave, so a process-local actor cannot be the source of truth	src/domain/machine.ts	picked
+2026-12-12T05:53:08Z	design	Skipped a design bakeoff	The PRD already required Convex, XState, Tear, and MCP	playbooks/feature.md	skipped
+2026-12-12T05:53:08Z	domain	Worker notes stay unverified and one rejection does not stop the batch	Those are the rules the floor has to enforce	src/domain/machine.test.ts	18 tests pass
+2026-12-12T05:53:08Z	tear	Tear shrank the planted 100% discount to 1 cent, quantity 1	A check that cannot fail does not count	src/factory/verify.test.ts	shrunk_failure
+2026-12-12T05:53:08Z	publish	The swarm no longer waits on Convex writes	One shared client call never returned and left the tests worker running	src/factory/runSwarm.ts	hang test passes
+2026-12-12T05:53:08Z	publish	Artifact writes for one path are queued and use a unique temp file	Concurrent renames of snapshot.json.tmp returned ENOENT	src/factory/live.ts	no new ENOENT
+2026-12-12T05:53:08Z	prove	The browser showed Convex live and the shrunk counterexample	The HTTP snapshot and the Convex query returned the same run id	http://127.0.0.1:8787	verified
