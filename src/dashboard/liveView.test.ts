@@ -4,10 +4,12 @@ import {
   caseSentence,
   claimsOf,
   findingOf,
+  runStatus,
   stepLabel,
   swarmGraph,
   traceGraph,
   viewBoxOf,
+  workerCaption,
   workerCounts,
   workerGraph,
   type Graph,
@@ -261,6 +263,23 @@ test("the status line names the step in plain words", () => {
   expect(stepLabel("done")).toBe("Done");
   expect(stepLabel("failed")).toBe("Stopped");
   expect(stepLabel("mystery")).toBe("mystery");
+});
+
+test("the top bar names a settled issue and a live step", () => {
+  expect(runStatus("idle", "Ready", 0)).toBe("Waiting");
+  expect(runStatus("running", "Reading the coupon", 0)).toBe("Reading the coupon");
+  expect(runStatus("found", "Done", 1)).toBe("Done · 1 issue found");
+  expect(runStatus("found", "Done", 0)).toBe("Done · 1 issue found");
+  expect(runStatus("found", "Done", 2)).toBe("Done · 2 issues found");
+  expect(runStatus("clear", "Done", 0)).toBe("Done · check passed");
+  expect(runStatus("stopped", "Stopped", 0)).toBe("Stopped");
+});
+
+test("worker counts read as one line on the swarm", () => {
+  expect(workerCaption({ queued: 0, running: 0, fulfilled: 0, rejected: 0 })).toBe("Workers");
+  expect(workerCaption({ queued: 1, running: 2, fulfilled: 4, rejected: 1 })).toBe(
+    "Workers · 2 working · 1 waiting · 4 fulfilled · 1 rejected",
+  );
 });
 
 test("worker counts are the numbers on the worker machine", () => {

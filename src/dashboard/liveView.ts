@@ -217,6 +217,28 @@ export function stepLabel(stage: string): string {
   return stepLabels[stage] ?? stage;
 }
 
+export function runStatus(
+  status: "idle" | "running" | "found" | "clear" | "stopped",
+  step: string,
+  issues: number,
+): string {
+  if (status === "idle") return "Waiting";
+  if (status === "running") return step;
+  if (status === "stopped") return "Stopped";
+  if (status === "clear") return "Done · check passed";
+  const count = Math.max(issues, 1);
+  return count === 1 ? "Done · 1 issue found" : `Done · ${count} issues found`;
+}
+
+export function workerCaption(counts: WorkerCounts): string {
+  const parts: string[] = [];
+  if (counts.running > 0) parts.push(`${counts.running} working`);
+  if (counts.queued > 0) parts.push(`${counts.queued} waiting`);
+  if (counts.fulfilled > 0) parts.push(`${counts.fulfilled} fulfilled`);
+  if (counts.rejected > 0) parts.push(`${counts.rejected} rejected`);
+  return parts.length === 0 ? "Workers" : `Workers · ${parts.join(" · ")}`;
+}
+
 export function findingOf(
   snap: RunSnapshot | null,
   prompt: string,

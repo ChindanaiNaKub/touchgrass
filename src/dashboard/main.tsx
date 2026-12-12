@@ -8,9 +8,11 @@ import {
   claimsOf,
   findingOf,
   stateName,
+  runStatus,
   stepLabel,
   swarmGraph,
   traceGraph,
+  workerCaption,
   workerCounts,
   workerGraph,
   type BoardLine,
@@ -58,7 +60,9 @@ function Floor({ remote, convex }: { remote: unknown; convex: boolean }) {
   const [prompt, setPrompt] = useState("Check the coupon quote in src/factory/cart.ts");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [composing, setComposing] = useState(false);
   const runAtClick = useRef("");
+  const promptRef = useRef<HTMLTextAreaElement>(null);
 
   const remoteSnap = remote ? parseSnapshot(remote) : null;
   const snap = pickSnapshot(local, remoteSnap);
@@ -66,11 +70,23 @@ function Floor({ remote, convex }: { remote: unknown; convex: boolean }) {
   const claims = claimsOf(snap);
   const lines = boardOf(snap);
   const counts = workerCounts(snap);
+  const issues = claims.filter((claim) => claim.tone === "fail").length;
+  const running = busy || finding.status === "running";
+  const settled = !busy && (finding.status === "found" || finding.status === "clear" || finding.status === "stopped");
+  const factory = running || settled;
+  const showBoard = claims.length > 0 || lines.length > 0;
+  const statusText = busy && finding.status !== "running"
+    ? "Starting"
+    : runStatus(finding.status, snap ? stepLabel(snap.stage) : "Ready", issues);
 
   useEffect(() => {
     if (!busy || !snap) return;
     if (snap.runId !== runAtClick.current && (snap.stage === "done" || snap.stage === "failed")) setBusy(false);
   }, [busy, snap]);
+
+  useEffect(() => {
+    if (composing) promptRef.current?.focus();
+  }, [composing]);
 
   const source = !convex
     ? "This process"
@@ -85,6 +101,7 @@ function Floor({ remote, convex }: { remote: unknown; convex: boolean }) {
     setError("");
     runAtClick.current = snap?.runId ?? "";
     setBusy(true);
+    window.scrollTo(0, 0);
     const response = await fetch("/api/run", {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -93,65 +110,115 @@ function Floor({ remote, convex }: { remote: unknown; convex: boolean }) {
     if (!response.ok) {
       setBusy(false);
       setError(await response.text());
+      return;
     }
+    setComposing(false);
   }
 
   return (
     <main className="page">
-      <form className="prompt" onSubmit={onSubmit}>
+      <header className="topbar">
         <p className="eyebrow">TouchGrass</p>
-        <label htmlFor="prompt">Prompt</label>
-        <textarea id="prompt" rows={2} value={prompt} onChange={(event) => setPrompt(event.target.value)} />
-        <div className="row">
-          <button type="submit" disabled={busy}>
-            {busy ? "Swarm is working" : "Start the swarm"}
+        <p className={`run-status ${busy && finding.status !== "running" ? "running" : finding.status}`} aria-live="polite">
+          {statusText}
+        </p>
+        <span className="chip">{source}</span>
+        {factory && !composing ? (
+          <button type="submit" form="run" className={busy ? undefined : "quiet"} disabled={busy}>
+            {busy ? "Swarm is working" : "Run again"}
           </button>
-          <span className="chip">{source}</span>
-          <span className="live" aria-live="polite">
-            {snap ? stepLabel(snap.stage) : "Waiting for a prompt."}
-          </span>
+        ) : null}
+      </header>
+      {factory ? (
+        <div className={running ? "stage is-running" : "stage is-settled"}>
+          {settled ? (
+            <article className={`payoff ${finding.status}`}>
+              <p className="eyebrow">Result</p>
+              <h1>{finding.headline}</h1>
+              {finding.detail ? <p className="detail">{finding.detail}</p> : null}
+              {finding.proof ? <p className="meta">{finding.proof}</p> : null}
+            </article>
+          ) : null}
+          <section className="factory" aria-label="State machines">
+            <h2>{running ? "How this run is moving" : "How this run moved"}</h2>
+            <p className="machine-note">
+              <span className="key forward">Forward</span>
+              <span className="key skip">Skip</span>
+              <span className="key stop">Stop</span>
+              The dark step is this run. A filled worker step shows how many.
+            </p>
+            <div className="graph-scroll">
+              <div className="graph-sheet">
+                <MachineGraph graph={swarmGraph()} current={snap?.stage} marker="swarm-arrow" className="swarm" />
+                <div className="worker-join">
+                  <span className="stem" aria-hidden="true" />
+                  <p className="join-label">{workerCaption(counts)}</p>
+                </div>
+                <MachineGraph graph={workerGraph()} counts={counts} marker="worker-arrow" className="workers" />
+              </div>
+            </div>
+          </section>
+          {showBoard ? (
+            <div className={claims.length === 0 ? "live-grid single" : "live-grid"}>
+              {claims.length === 0 ? null : (
+              <section aria-label="What held">
+                <h2>What held</h2>
+                <ol className="leads">
+                  {claims.map((claim) => (
+                    <li key={claim.id} className={`lead tone-${claim.tone}`}>
+                      <span className="dot" aria-hidden="true" />
+                      <span>{claim.text}</span>
+                    </li>
+                  ))}
+                </ol>
+              </section>
+              )}
+              <section aria-label="What they said">
+                <h2>What they said</h2>
+                {lines.length === 0 ? <p className="empty">The agents have not spoken yet.</p> : null}
+                <ol className="board">
+                  {lines.map((line, index) => (
+                    <BoardCard key={line.id} line={line} index={index} />
+                  ))}
+                </ol>
+              </section>
+            </div>
+          ) : null}
         </div>
+      ) : null}
+      <form id="run" className={factory ? "prompt docked" : "prompt"} onSubmit={onSubmit}>
+        {factory && !composing ? (
+          <div className="row">
+            <p className="prompt-rest">{prompt}</p>
+            <button type="button" className="quiet" onClick={() => setComposing(true)}>
+              Change prompt
+            </button>
+          </div>
+        ) : (
+          <>
+            <label htmlFor="prompt">Prompt</label>
+            <textarea
+              id="prompt"
+              ref={promptRef}
+              rows={2}
+              value={prompt}
+              onChange={(event) => setPrompt(event.target.value)}
+            />
+            <div className="row">
+              <button type="submit" disabled={busy}>
+                {busy ? "Swarm is working" : factory ? "Run again" : "Start the swarm"}
+              </button>
+              {factory ? (
+                <button type="button" className="quiet" onClick={() => setComposing(false)}>
+                  Hide prompt
+                </button>
+              ) : null}
+            </div>
+          </>
+        )}
         {error ? <p className="form-error">{error}</p> : null}
       </form>
-      <h1>{finding.headline}</h1>
-      {finding.detail ? <p className="detail">{finding.detail}</p> : null}
-      {finding.proof ? <p className="meta">{finding.proof}</p> : null}
-      <div className="live-grid">
-        <section aria-label="What held">
-          <h2>What held</h2>
-          {claims.length === 0 ? <p className="empty">Nothing has been checked yet.</p> : null}
-          <ol className="leads">
-            {claims.map((claim) => (
-              <li key={claim.id} className={`lead tone-${claim.tone}`}>
-                <span className="dot" aria-hidden="true" />
-                <span>{claim.text}</span>
-              </li>
-            ))}
-          </ol>
-        </section>
-        <section aria-label="What they said">
-          <h2>What they said</h2>
-          {lines.length === 0 ? <p className="empty">The agents have not spoken yet.</p> : null}
-          <ol className="board">
-            {lines.map((line, index) => (
-              <BoardCard key={line.id} line={line} index={index} />
-            ))}
-          </ol>
-        </section>
-      </div>
-      <section className="machine" aria-label="State machines">
-        <h2>How this run moved</h2>
-        <p className="machine-note">
-          <span className="key forward">Forward</span>
-          <span className="key skip">Skip</span>
-          <span className="key stop">Stop</span>
-          The dark step is where this run is.
-        </p>
-        <MachineGraph graph={swarmGraph()} current={snap?.stage} marker="swarm-arrow" className="swarm" />
-        <h2>Where the workers are</h2>
-        <p className="machine-note">A filled step has workers in it. The number is how many.</p>
-        <MachineGraph graph={workerGraph()} counts={counts} marker="worker-arrow" className="workers" />
-      </section>
+      {factory ? null : <p className="detail idle-note">{finding.detail}</p>}
     </main>
   );
 }
@@ -194,8 +261,7 @@ function MachineGraph({
   const traced = traceGraph(graph);
   const box = graph.box;
   return (
-    <div className="graph-scroll">
-      <svg className={`graph ${className}`} viewBox={graph.viewBox} role="img" aria-label={graphLabel(graph, current)}>
+    <svg className={`graph ${className}`} viewBox={graph.viewBox} role="img" aria-label={graphLabel(graph, current)}>
         <defs>
           <marker id={marker} viewBox="0 0 10 10" refX="8" refY="5" markerWidth="8" markerHeight="8" orient="auto">
             <path d="M 0 1.2 L 9 5 L 0 8.8 z" fill="context-stroke" />
@@ -211,6 +277,12 @@ function MachineGraph({
             <title>{edge.event}</title>
           </path>
         ))}
+        {className === "swarm" ? (
+          <path className="edge tone-forward attach" d="M 548 152 V 318" />
+        ) : null}
+        {className === "workers" ? (
+          <path className="edge tone-forward attach" d="M 320 0 V 66" />
+        ) : null}
         {graph.anchor ? (
           <g className="any-step">
             <rect
@@ -250,8 +322,7 @@ function MachineGraph({
             {edge.label}
           </text>
         ))}
-      </svg>
-    </div>
+    </svg>
   );
 }
 

@@ -33,8 +33,36 @@ button, textarea { font: inherit; color: inherit; }
 .page {
   max-width: 1120px;
   margin: 0 auto;
-  padding: 12px 20px 48px;
+  padding: 0 20px 48px;
 }
+
+.topbar {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+  margin: 0 -20px 16px;
+  padding: 12px 20px;
+  background: color-mix(in srgb, var(--sky) 86%, transparent);
+  backdrop-filter: blur(10px);
+}
+
+.topbar .eyebrow { margin: 0; }
+
+.run-status {
+  margin: 0;
+  margin-right: auto;
+  font-family: "IBM Plex Mono", ui-monospace, monospace;
+  font-size: 13px;
+}
+
+.run-status.running { color: var(--sod); }
+.run-status.found { color: var(--clay); }
+.run-status.clear { color: var(--moss); }
+.run-status.stopped { color: var(--danger); }
 
 .eyebrow {
   margin: 0 0 8px;
@@ -46,14 +74,47 @@ button, textarea { font: inherit; color: inherit; }
 }
 
 h1 {
-  margin: 14px 0 0;
+  margin: 10px 0 0;
   font-family: Fraunces, Palatino, serif;
   font-weight: 560;
-  font-size: clamp(2rem, 4vw, 3.1rem);
+  font-size: clamp(2.15rem, 4.6vw, 3.45rem);
   letter-spacing: -0.03em;
-  line-height: 1.08;
+  line-height: 1.05;
   overflow-wrap: break-word;
 }
+
+.stage {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+
+.payoff {
+  min-width: 0;
+  padding: 8px 8px 4px 0;
+  opacity: 1;
+  transform: none;
+  transition: opacity 220ms var(--ease-out), transform 220ms var(--ease-out);
+  @starting-style {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+.payoff h1 { max-width: 16em; }
+
+.payoff.found,
+.payoff.clear,
+.payoff.stopped {
+  border-radius: 20px;
+  padding: 36px 40px 32px;
+}
+
+.payoff.found { background: #f8efe4; }
+.payoff.clear { background: var(--sprout); }
+.payoff.stopped { background: #fde8e2; }
+
+.idle-note { margin-top: 0; }
 
 h2 {
   margin: 0 0 8px;
@@ -72,6 +133,22 @@ h2 {
   display: grid;
   gap: 6px;
   margin: 0;
+}
+
+.prompt.docked {
+  margin-top: 18px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+
+.prompt-rest {
+  flex: 1;
+  min-width: 12rem;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--held);
 }
 
 textarea {
@@ -103,9 +180,17 @@ button {
 
 button:active:not(:disabled) { transform: scale(0.97); }
 
+button.quiet {
+  background: transparent;
+  color: var(--sod);
+  box-shadow: inset 0 0 0 1.5px var(--sod);
+}
+
 button:disabled {
   cursor: progress;
   background: var(--moss);
+  color: var(--sprout);
+  box-shadow: none;
 }
 
 .chip {
@@ -120,14 +205,27 @@ button:disabled {
 
 .live { min-height: 1.4em; }
 
-.live-grid section, .machine {
+.live-grid section, .factory {
   background: var(--bench);
   border: 1px solid var(--line);
   border-radius: 16px;
   padding: 14px 16px 12px;
 }
 
-.machine { margin-top: 16px; }
+.factory {
+  min-width: 0;
+  opacity: 1;
+  transform: none;
+  transition: opacity 240ms var(--ease-out), transform 240ms var(--ease-out);
+  @starting-style {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+.stage.is-running .factory h2 {
+  font-size: clamp(1.8rem, 3vw, 2.3rem);
+}
 
 .machine-note {
   display: flex;
@@ -160,9 +258,11 @@ button:disabled {
 .key.stop::before { background: var(--clay); }
 
 .graph-scroll {
+  min-width: 0;
   overflow-x: auto;
-  margin: 0 0 18px;
 }
+
+.graph-sheet { min-width: 720px; }
 
 .graph {
   display: block;
@@ -170,8 +270,36 @@ button:disabled {
   height: auto;
 }
 
-.graph.swarm { min-width: 720px; }
-.graph.workers { min-width: 520px; }
+/* Workers sits at 548/1080 on the swarm graph. Running sits at 320/700
+   on the worker graph. 69% width keeps the boxes the same size, and a
+   19.2% inset lines the two centers up. */
+.graph.workers {
+  width: 69%;
+  margin-left: 19.2%;
+}
+
+.worker-join {
+  position: relative;
+  height: 28px;
+}
+
+.stem {
+  position: absolute;
+  top: 0;
+  left: 50.74%;
+  width: 2px;
+  height: 100%;
+  background: var(--moss);
+  transform: translateX(-1px);
+}
+
+.join-label {
+  margin: 4px 0 0;
+  padding-left: calc(50.74% + 10px);
+  font-family: "IBM Plex Mono", ui-monospace, monospace;
+  font-size: 12px;
+  color: var(--moss);
+}
 
 .edge {
   fill: none;
@@ -180,6 +308,7 @@ button:disabled {
 }
 
 .edge.tone-forward { stroke: var(--moss); }
+.edge.attach { stroke-width: 2; }
 .edge.tone-skip { stroke: var(--water); }
 .edge.tone-stop { stroke: var(--clay); stroke-width: 2.25; }
 
@@ -231,8 +360,10 @@ button:disabled {
   display: grid;
   grid-template-columns: 0.8fr 1.2fr;
   gap: 16px;
-  margin-top: 14px;
+  min-width: 0;
 }
+
+.live-grid.single { grid-template-columns: 1fr; }
 
 .leads, .board {
   list-style: none;
@@ -309,9 +440,14 @@ button:disabled {
 
 @media (max-width: 800px) {
   .live-grid { grid-template-columns: 1fr; }
+  .payoff.found,
+  .payoff.clear,
+  .payoff.stopped { padding: 24px 20px 20px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; }
-  .board-card { animation: none; }
+  .board-card,
+  .payoff,
+  .factory { animation: none; }
 }
