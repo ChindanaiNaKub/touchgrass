@@ -5,13 +5,13 @@ import { api } from "../../convex/_generated/api";
 import { parseSnapshot, type PublicHit, type RunSnapshot } from "../domain/snapshot.ts";
 import {
   linesOf,
+  stateName,
   swarmGraph,
+  traceGraph,
   workerCounts,
   workerGraph,
   type BoardLine,
   type Graph,
-  type GraphEdge,
-  type GraphNode,
   type WorkerCounts,
 } from "./liveView.ts";
 import "./floor.css";
@@ -114,9 +114,16 @@ function Floor({ remote, convex }: { remote: unknown; convex: boolean }) {
       </form>
       <section className="machine" aria-label="State machines">
         <h2>Swarm</h2>
-        <MachineGraph graph={swarmGraph()} current={snap?.stage} marker="swarm-arrow" box={{ w: 108, h: 34 }} />
+        <p className="machine-note">
+          <span className="key forward">Forward</span>
+          <span className="key skip">Skip</span>
+          <span className="key stop">Stop</span>
+          The dark step is where this run is.
+        </p>
+        <MachineGraph graph={swarmGraph()} current={snap?.stage} marker="swarm-arrow" className="swarm" />
         <h2>Workers</h2>
-        <MachineGraph graph={workerGraph()} counts={counts} marker="worker-arrow" box={{ w: 78, h: 36 }} />
+        <p className="machine-note">A filled step has workers in it. The number is how many.</p>
+        <MachineGraph graph={workerGraph()} counts={counts} marker="worker-arrow" className="workers" />
       </section>
       <TearPanel snap={snap} />
       <div className="live-grid">
@@ -191,149 +198,87 @@ function MachineGraph({
   current,
   counts,
   marker,
-  box,
+  className,
 }: {
   graph: Graph;
   current?: string;
   counts?: WorkerCounts;
   marker: string;
-  box: { w: number; h: number };
+  className: string;
 }) {
-  const at = new Map(graph.nodes.map((node) => [node.id, node]));
+  const traced = traceGraph(graph);
+  const box = graph.box;
   return (
-    <svg className="graph" viewBox={graph.viewBox} role="img" aria-label={graphLabel(graph, current)}>
-      <defs>
-        <marker id={marker} viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
-          <path d="M 0 0 L 10 5 L 0 10 z" />
-        </marker>
-      </defs>
-      {graph.edges.map((edge) => (
-        <Edge key={`${edge.from}-${edge.event}-${edge.to}`} edge={edge} at={at} marker={marker} box={box} />
-      ))}
-      {graph.nodes.map((node) => {
-        const hot = node.id === current || (counts?.[node.id as keyof WorkerCounts] ?? 0) > 0;
-        const count = counts?.[node.id as keyof WorkerCounts];
-        return (
-          <g key={node.id} className={hot ? "state now" : "state"}>
-            <rect x={node.x - box.w / 2} y={node.y - box.h / 2} width={box.w} height={box.h} rx="8" />
-            <text x={node.x} y={count === undefined ? node.y : node.y - 4}>
-              {node.id}
+    <div className="graph-scroll">
+      <svg className={`graph ${className}`} viewBox={graph.viewBox} role="img" aria-label={graphLabel(graph, current)}>
+        <defs>
+          <marker id={marker} viewBox="0 0 10 10" refX="8" refY="5" markerWidth="8" markerHeight="8" orient="auto">
+            <path d="M 0 1.2 L 9 5 L 0 8.8 z" fill="context-stroke" />
+          </marker>
+        </defs>
+        {traced.map((edge) => (
+          <path
+            key={`${edge.event}-${edge.d}`}
+            className={`edge tone-${edge.tone}`}
+            d={edge.d}
+            markerEnd={`url(#${marker})`}
+          >
+            <title>{edge.event}</title>
+          </path>
+        ))}
+        {graph.anchor ? (
+          <g className="any-step">
+            <rect
+              x={graph.anchor.x - (graph.anchor.box?.w ?? box.w) / 2}
+              y={graph.anchor.y - (graph.anchor.box?.h ?? box.h) / 2}
+              width={graph.anchor.box?.w ?? box.w}
+              height={graph.anchor.box?.h ?? box.h}
+              rx="999"
+            />
+            <text x={graph.anchor.x} y={graph.anchor.y}>
+              Any step
             </text>
-            {count !== undefined ? (
-              <text className="count" x={node.x} y={node.y + 12}>
-                {count}
-              </text>
-            ) : null}
           </g>
-        );
-      })}
-    </svg>
+        ) : null}
+        {graph.nodes.map((node) => {
+          const count = counts?.[node.id as keyof WorkerCounts];
+          const here = node.id === current;
+          const live = (count ?? 0) > 0;
+          const width = box.w;
+          const height = box.h;
+          return (
+            <g key={node.id} className={["state", `kind-${node.kind}`, here ? "now" : "", live ? "live" : ""].filter(Boolean).join(" ")}>
+              <rect x={node.x - width / 2} y={node.y - height / 2} width={width} height={height} rx="12" />
+              <text x={node.x} y={count === undefined ? node.y : node.y - 8}>
+                {stateName(node.id)}
+              </text>
+              {count !== undefined ? (
+                <text className="count" x={node.x} y={node.y + 14}>
+                  {count}
+                </text>
+              ) : null}
+            </g>
+          );
+        })}
+        {traced.map((edge) => (
+          <text key={`${edge.label}-${edge.text.x}`} className={`edge-label tone-${edge.tone}`} x={edge.text.x} y={edge.text.y}>
+            {edge.label}
+          </text>
+        ))}
+      </svg>
+    </div>
   );
-}
-
-function Edge({
-  edge,
-  at,
-  marker,
-  box,
-}: {
-  edge: GraphEdge;
-  at: Map<string, GraphNode>;
-  marker: string;
-  box: { w: number; h: number };
-}) {
-  const from = at.get(edge.from) ?? { id: edge.from, x: 70, y: 230 };
-  const to = at.get(edge.to);
-  if (!to) return null;
-  const drawn = bend(from, to, edge, box);
-  const width = Math.max(28, edge.event.length * 6.4);
-  return (
-    <g className="edge">
-      <path d={drawn.d} markerEnd={`url(#${marker})`} />
-      <rect x={drawn.label.x - width / 2} y={drawn.label.y - 8} width={width} height={14} rx="3" />
-      <text x={drawn.label.x} y={drawn.label.y + 3}>
-        {edge.event}
-      </text>
-    </g>
-  );
-}
-
-function bend(from: GraphNode, to: GraphNode, edge: GraphEdge, box: { w: number; h: number }): { d: string; label: { x: number; y: number } } {
-  const amount = bendAmount(edge);
-  const dx = to.x - from.x;
-  const dy = to.y - from.y;
-  const len = Math.hypot(dx, dy) || 1;
-  const control = {
-    x: (from.x + to.x) / 2 + (-dy / len) * amount,
-    y: (from.y + to.y) / 2 + (dx / len) * amount,
-  };
-  const hw = box.w / 2;
-  const hh = box.h / 2;
-  const t0 = edgeT(from, control, to, from, hw, hh, "leave");
-  const t1 = edgeT(from, control, to, to, hw, hh, "enter");
-  const tail = onCurve(from, control, to, t0);
-  const tip = onCurve(from, control, to, t1);
-  const label = onCurve(from, control, to, (t0 + t1) / 2);
-  return {
-    d: `M ${tail.x} ${tail.y} Q ${control.x} ${control.y} ${tip.x} ${tip.y}`,
-    label,
-  };
-}
-
-function bendAmount(edge: GraphEdge): number {
-  const key = `${edge.from}->${edge.to}`;
-  if (key === "idle->scout" || key === "scout->workers" || key === "workers->synthesis") return -64;
-  if (key === "idle->workers") return 96;
-  if (key === "synthesis->verification") return -40;
-  if (key === "synthesis->done") return 48;
-  if (key === "verification->done") return 120;
-  if (key === "scout->failed") return 36;
-  if (key === "*->failed") return -26;
-  if (key === "running->rejected") return 100;
-  return 0;
-}
-
-function onCurve(from: GraphNode, control: { x: number; y: number }, to: GraphNode, t: number): { x: number; y: number } {
-  const u = 1 - t;
-  return {
-    x: u * u * from.x + 2 * u * t * control.x + t * t * to.x,
-    y: u * u * from.y + 2 * u * t * control.y + t * t * to.y,
-  };
-}
-
-function edgeT(
-  from: GraphNode,
-  control: { x: number; y: number },
-  to: GraphNode,
-  box: GraphNode,
-  hw: number,
-  hh: number,
-  side: "leave" | "enter",
-): number {
-  let lo = 0;
-  let hi = 1;
-  for (let step = 0; step < 14; step += 1) {
-    const mid = (lo + hi) / 2;
-    const point = onCurve(from, control, to, mid);
-    const inside = Math.abs(point.x - box.x) <= hw && Math.abs(point.y - box.y) <= hh;
-    if (side === "leave") {
-      if (inside) lo = mid;
-      else hi = mid;
-    } else if (inside) hi = mid;
-    else lo = mid;
-  }
-  return side === "leave" ? hi : lo;
 }
 
 function graphLabel(graph: Graph, current: string | undefined): string {
-  const names = graph.nodes.map((node) => node.id).join(", ");
-  return current ? `On ${current}. States ${names}.` : `States ${names}.`;
+  const names = graph.nodes.map((node) => stateName(node.id)).join(", ");
+  return current ? `On ${stateName(current)}. Steps ${names}.` : `Steps ${names}.`;
 }
 
 function stageLabel(stage: string): string {
   if (stage === "done") return "Ready to read.";
   if (stage === "failed") return "The run stopped.";
-  return `On ${stage}.`;
+  return `On ${stateName(stage)}.`;
 }
 
 function pickSnapshot(local: RunSnapshot | null, remote: RunSnapshot | null): RunSnapshot | null {

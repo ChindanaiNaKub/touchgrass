@@ -128,7 +128,40 @@ button:disabled {
 
 .machine { margin-top: 8px; }
 
-.machine h2 + .graph { margin-bottom: 18px; }
+.machine-note {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  align-items: center;
+  margin: 0 0 10px;
+  color: var(--held);
+  font-size: 0.95rem;
+}
+
+.key {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ink);
+  font-family: "IBM Plex Mono", ui-monospace, monospace;
+  font-size: 12px;
+}
+
+.key::before {
+  content: "";
+  width: 18px;
+  height: 3px;
+  border-radius: 999px;
+  background: var(--moss);
+}
+
+.key.skip::before { background: var(--water); }
+.key.stop::before { background: var(--clay); }
+
+.graph-scroll {
+  overflow-x: auto;
+  margin: 0 0 18px;
+}
 
 .graph {
   display: block;
@@ -136,33 +169,62 @@ button:disabled {
   height: auto;
 }
 
-.edge path {
+.graph.swarm { min-width: 720px; }
+.graph.workers { min-width: 520px; }
+
+.edge {
   fill: none;
-  stroke: var(--sod);
-  stroke-width: 1.5;
+  stroke-width: 1.75;
+  stroke-linecap: round;
 }
 
-.edge rect { fill: var(--bench); }
+.edge.tone-forward { stroke: var(--moss); }
+.edge.tone-skip { stroke: var(--water); }
+.edge.tone-stop { stroke: var(--clay); stroke-width: 2.25; }
 
-.edge text, .state text {
+.edge-label, .state text, .any-step text {
   font-family: "IBM Plex Mono", ui-monospace, monospace;
-  font-size: 11px;
+  font-size: 12px;
   text-anchor: middle;
-  fill: var(--water);
+  dominant-baseline: middle;
+  fill: var(--ink);
+}
+
+.edge-label.tone-stop { fill: var(--clay); }
+.edge-label.tone-skip { fill: var(--water); }
+.edge-label.tone-forward { fill: var(--moss); }
+
+.any-step rect {
+  fill: var(--bench);
+  stroke: var(--held);
+  stroke-width: 1.5;
+  stroke-dasharray: 4 3;
 }
 
 .state rect {
   fill: var(--bench);
   stroke: var(--sod);
-  stroke-width: 1.5;
-  transition: fill 160ms var(--ease-out);
+  stroke-width: 1.75;
+  transition: fill 160ms var(--ease-out), stroke 160ms var(--ease-out);
 }
 
-.state.now rect { fill: var(--sod); }
-.state.now text { fill: var(--sprout); }
-.state text.count { font-size: 10px; }
+.state.kind-wait rect { stroke: var(--held); }
+.state.kind-look rect { fill: #e7f4f7; stroke: var(--water); }
+.state.kind-work rect { fill: #e5f3ea; stroke: var(--moss); }
+.state.kind-check rect { fill: #f8efe4; stroke: var(--clay); }
+.state.kind-good rect { stroke: var(--moss); }
+.state.kind-bad rect { stroke: var(--clay); }
 
-marker path { fill: var(--sod); }
+.graph.workers .state rect { fill: var(--bench); }
+
+.state.live.kind-wait rect { fill: #e7e4df; }
+.state.live.kind-work rect { fill: #d5eadc; }
+.state.live.kind-good rect { fill: var(--sprout); }
+.state.live.kind-bad rect { fill: #fde8e2; }
+
+.state.now rect { fill: var(--sod); stroke: var(--sod); }
+.state.now text { fill: var(--sprout); }
+.state text.count { font-size: 13px; font-weight: 500; }
 
 .tear { margin-top: 16px; }
 

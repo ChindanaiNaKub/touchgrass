@@ -1,6 +1,44 @@
 import { expect, test } from "bun:test";
-import { linesOf, swarmGraph, workerCounts, workerGraph } from "./liveView.ts";
+import { linesOf, swarmGraph, traceGraph, viewBoxOf, workerCounts, workerGraph, type Graph, type GraphNode, type TracedEdge } from "./liveView.ts";
 import type { RunSnapshot } from "../domain/snapshot.ts";
+
+test("arrows stay inside the card and off the steps", () => {
+  for (const graph of [swarmGraph(), workerGraph()]) {
+    const card = viewBoxOf(graph);
+    const obstacles = boxes(graph);
+    const labels: Array<{ name: string; x: number; y: number; w: number; h: number }> = [];
+    for (const edge of traceGraph(graph)) {
+      for (const point of samples(edge)) {
+        expect(inside(point, card), `${edge.label} leaves the card`).toBe(true);
+        for (const obstacle of obstacles) {
+          expect(covers(obstacle, point), `${edge.label} cuts through ${obstacle.id}`).toBe(false);
+        }
+      }
+      const label = labelBox(edge);
+      expect(inside({ x: label.x, y: label.y }, card), `${edge.label} text`).toBe(true);
+      expect(inside({ x: label.x + label.w, y: label.y + label.h }, card), `${edge.label} text`).toBe(true);
+      for (const obstacle of obstacles) {
+        expect(overlaps(label, obstacle), `${edge.label} sits on ${obstacle.id}`).toBe(false);
+      }
+      labels.push({ name: edge.label, ...label });
+    }
+    for (const edge of traceGraph(graph)) {
+      for (const point of samples(edge)) {
+        for (const label of labels) {
+          expect(covers(label, point), `${edge.label} runs through ${label.name}`).toBe(false);
+        }
+      }
+    }
+    for (let i = 0; i < labels.length; i += 1) {
+      for (let j = i + 1; j < labels.length; j += 1) {
+        const a = labels[i];
+        const b = labels[j];
+        if (!a || !b) continue;
+        expect(overlaps(a, b), `${a.name} covers ${b.name}`).toBe(false);
+      }
+    }
+  }
+});
 
 test("the swarm graph draws the start, verify, and fail arrows", () => {
   const { edges, nodes } = swarmGraph();
@@ -96,6 +134,51 @@ test("worker counts are the numbers on the worker machine", () => {
     ),
   ).toEqual({ queued: 1, running: 0, fulfilled: 1, rejected: 1 });
 });
+
+function samples(edge: TracedEdge): Array<{ x: number; y: number }> {
+  const points: Array<{ x: number; y: number }> = [];
+  for (let step = 1; step < 12; step += 1) {
+    const t = step / 12;
+    const u = 1 - t;
+    points.push({
+      x: u * u * edge.start.x + 2 * u * t * edge.control.x + t * t * edge.end.x,
+      y: u * u * edge.start.y + 2 * u * t * edge.control.y + t * t * edge.end.y,
+    });
+  }
+  return points;
+}
+
+function boxes(graph: Graph): Array<{ id: string; x: number; y: number; w: number; h: number }> {
+  const nodes = graph.anchor ? [...graph.nodes, graph.anchor] : graph.nodes;
+  return nodes.map((node) => rectOf(node, graph.box));
+}
+
+function rectOf(node: GraphNode, fallback: { w: number; h: number }) {
+  const w = node.box?.w ?? fallback.w;
+  const h = node.box?.h ?? fallback.h;
+  return { id: node.id, x: node.x - w / 2 + 2, y: node.y - h / 2 + 2, w: w - 4, h: h - 4 };
+}
+
+function labelBox(edge: TracedEdge) {
+  const w = edge.label.length * 6.9;
+  const h = 14;
+  return { x: edge.text.x - w / 2, y: edge.text.y - h / 2, w, h };
+}
+
+function inside(point: { x: number; y: number }, card: { w: number; h: number }): boolean {
+  return point.x > 6 && point.y > 6 && point.x < card.w - 6 && point.y < card.h - 6;
+}
+
+function covers(box: { x: number; y: number; w: number; h: number }, point: { x: number; y: number }): boolean {
+  return point.x > box.x && point.x < box.x + box.w && point.y > box.y && point.y < box.y + box.h;
+}
+
+function overlaps(
+  a: { x: number; y: number; w: number; h: number },
+  b: { x: number; y: number; w: number; h: number },
+): boolean {
+  return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+}
 
 function snap(patch: Partial<RunSnapshot>): RunSnapshot {
   return {
