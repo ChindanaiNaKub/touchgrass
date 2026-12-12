@@ -55,6 +55,7 @@ Bun.serve({
   port,
   routes: {
     "/": index,
+    "/check": index,
     "/api/config": {
       GET: () => Response.json({ convexUrl: process.env.CONVEX_URL ?? "" }),
     },

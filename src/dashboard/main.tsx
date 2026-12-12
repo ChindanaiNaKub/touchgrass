@@ -24,6 +24,8 @@ import {
   type TracedEdge,
   type WorkerCounts,
 } from "./liveView.ts";
+import { returnViewOf } from "./returnView.ts";
+import { CheckScreen, CheckWaiting } from "./returnScreen.tsx";
 import "./floor.css";
 
 const enterDelays = [0, 50, 90, 125, 155, 180, 200, 215];
@@ -77,6 +79,8 @@ function Floor({ remote, convex }: { remote: unknown; convex: boolean }) {
   const remoteSnap = remote ? parseSnapshot(remote) : null;
   const snap = pickSnapshot(local, remoteSnap);
   const finding = findingOf(snap, prompt);
+  const view = returnViewOf(snap, prompt);
+  const checkPage = location.pathname === "/check";
   const claims = claimsOf(snap);
   const lines = boardOf(snap);
   const counts = workerCounts(snap);
@@ -194,15 +198,36 @@ function Floor({ remote, convex }: { remote: unknown; convex: boolean }) {
           {statusText}
         </p>
         <span className="chip">{source}</span>
+        <a className="chip" href={checkPage ? "/" : "/check"}>
+          {checkPage ? "The floor" : "The check"}
+        </a>
         {factory && !composing ? (
           <button type="submit" form="run" className={busy ? undefined : "quiet"} disabled={busy}>
             {busy ? "Swarm is working" : "Run again"}
           </button>
         ) : null}
       </header>
+      {checkPage ? (
+        <div className="stage">
+          {view ? (
+            <CheckScreen view={view} />
+          ) : (
+            <CheckWaiting
+              prompt={prompt}
+              detail={
+                running
+                  ? "The check is still running."
+                  : finding.status === "stopped"
+                    ? finding.detail
+                    : "The check shows up here after a run finishes."
+              }
+            />
+          )}
+        </div>
+      ) : null}
       {factory ? (
         <div className={running ? "stage is-running" : "stage is-settled"}>
-          {settled ? (
+          {!checkPage && settled ? (
             <article className={`payoff ${finding.status}`}>
               <p className="eyebrow">Result</p>
               <h1>{finding.headline}</h1>
@@ -250,7 +275,7 @@ function Floor({ remote, convex }: { remote: unknown; convex: boolean }) {
               </div>
             </div>
           </section>
-          {showBoard ? (
+          {!checkPage && showBoard ? (
             <div className={claims.length === 0 ? "live-grid single" : "live-grid"}>
               {claims.length === 0 ? null : (
               <section aria-label="What held">
@@ -310,7 +335,7 @@ function Floor({ remote, convex }: { remote: unknown; convex: boolean }) {
         )}
         {error ? <p className="form-error">{error}</p> : null}
       </form>
-      {factory ? null : <p className="detail idle-note">{finding.detail}</p>}
+      {factory || checkPage ? null : <p className="detail idle-note">{finding.detail}</p>}
     </main>
   );
 }
