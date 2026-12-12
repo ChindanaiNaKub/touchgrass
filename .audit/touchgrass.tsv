@@ -7,3 +7,4 @@ ts	phase	decision	why	evidence	result
 2026-12-12T05:53:08Z	publish	The swarm no longer waits on Convex writes	One shared client call never returned and left the tests worker running	src/factory/runSwarm.ts	hang test passes
 2026-12-12T05:53:08Z	publish	Artifact writes for one path are queued and use a unique temp file	Concurrent renames of snapshot.json.tmp returned ENOENT	src/factory/live.ts	no new ENOENT
 2026-12-12T05:53:08Z	prove	The browser showed Convex live and the shrunk counterexample	The HTTP snapshot and the Convex query returned the same run id	http://127.0.0.1:8787	verified
+2026-12-12T06:01:39Z	review	Grok reread the trail after Gemini, Claude, and GPT were outside weekly usage	The operator limited this review to Grok	src/dashboard/main.tsx	four flags, one narrowed

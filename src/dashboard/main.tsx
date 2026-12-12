@@ -1,24 +1,22 @@
 import { ConvexProvider, ConvexReactClient, useQuery } from "convex/react";
-import { useEffect, useRef, useState, type CSSProperties, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { createRoot } from "react-dom/client";
 import { api } from "../../convex/_generated/api";
-import { stages } from "../domain/types.ts";
-import { parseSnapshot, type RunSnapshot } from "../domain/snapshot.ts";
+import { parseSnapshot, type PublicHit, type RunSnapshot } from "../domain/snapshot.ts";
+import {
+  linesOf,
+  swarmGraph,
+  workerCounts,
+  workerGraph,
+  type BoardLine,
+  type Graph,
+  type GraphEdge,
+  type GraphNode,
+  type WorkerCounts,
+} from "./liveView.ts";
 import "./floor.css";
-const terraceOrder = [
-  { id: "scout", name: "Scout", hint: "Map the job" },
-  { id: "workers", name: "Workers", hint: "Five angles, two at a time" },
-  { id: "synthesis", name: "Synthesis", hint: "One reader, every note" },
-  { id: "verification", name: "Tear", hint: "Shrink what is risky" },
-] as const;
 
-const statusWord: Record<string, string> = {
-  queued: "waiting",
-  running: "working",
-  fulfilled: "settled",
-  rejected: "stopped",
-  shrunk: "shrunk",
-};
+const enterDelays = [0, 50, 90, 125, 155, 180, 200, 215];
 
 function App() {
   const [convexUrl, setConvexUrl] = useState<string | null>(null);
@@ -61,12 +59,14 @@ function Floor({ remote, convex }: { remote: unknown; convex: boolean }) {
 
   const remoteSnap = remote ? parseSnapshot(remote) : null;
   const snap = pickSnapshot(local, remoteSnap);
-  const running = busy;
+  const lines = linesOf(snap);
+  const counts = workerCounts(snap);
 
   useEffect(() => {
     if (!busy || !snap) return;
     if (snap.runId !== runAtClick.current && (snap.stage === "done" || snap.stage === "failed")) setBusy(false);
   }, [busy, snap]);
+
   const source = !convex
     ? "This process"
     : remoteSnap && snap === remoteSnap
@@ -93,15 +93,17 @@ function Floor({ remote, convex }: { remote: unknown; convex: boolean }) {
 
   return (
     <main className="page">
-      <p className="eyebrow">Four terraces</p>
+      <p className="eyebrow">The floor</p>
       <h1>TouchGrass</h1>
-      <p className="leave">Paste a prompt. Go outside. The floor keeps the run.</p>
+      <p className="leave">
+        This run checks the coupon in src/factory/cart.ts. The prompt is the label. It does not generate a new app.
+      </p>
       <form className="prompt" onSubmit={onSubmit}>
         <label htmlFor="prompt">Prompt</label>
         <textarea id="prompt" value={prompt} onChange={(event) => setPrompt(event.target.value)} />
         <div className="row">
-          <button type="submit" disabled={running}>
-            {running ? "Swarm is working" : "Start the swarm"}
+          <button type="submit" disabled={busy}>
+            {busy ? "Swarm is working" : "Start the swarm"}
           </button>
           <span className="chip">{source}</span>
           <span className="live" aria-live="polite">
@@ -110,122 +112,222 @@ function Floor({ remote, convex }: { remote: unknown; convex: boolean }) {
         </div>
         {error ? <p className="form-error">{error}</p> : null}
       </form>
-      <section className="mound" aria-label="Factory floor">
-        <div className="terraces">
-          {terraceOrder.map((terrace, index) => (
-            <article
-              key={terrace.id}
-              className={snap?.stage === terrace.id ? "terrace active" : "terrace"}
-              style={{ "--step": index } as CSSProperties}
-            >
-              <h2>{terrace.name}</h2>
-              <p className="hint">{terrace.hint}</p>
-              <div className="bench">{packets(terrace.id, snap)}</div>
-            </article>
-          ))}
-        </div>
+      <section className="machine" aria-label="State machines">
+        <h2>Swarm</h2>
+        <MachineGraph graph={swarmGraph()} current={snap?.stage} marker="swarm-arrow" box={{ w: 108, h: 34 }} />
+        <h2>Workers</h2>
+        <MachineGraph graph={workerGraph()} counts={counts} marker="worker-arrow" box={{ w: 78, h: 36 }} />
       </section>
-      <div className="below">
-        <section className="roots-wrap">
-          <h2>The run</h2>
-          <div className="roots">
-            {stages.map((stage) => (
-              <span key={stage} className={snap?.stage === stage ? "node now" : "node"}>
-                {stage}
-              </span>
+      <TearPanel snap={snap} />
+      <div className="live-grid">
+        <section aria-label="Leads">
+          <h2>Leads</h2>
+          {lines.length === 0 ? <p className="empty">Start the swarm. Notes land here as each step settles.</p> : null}
+          <ol className="leads">
+            {lines.map((line) => (
+              <li key={line.id} className={`lead tone-${line.tone}`}>
+                <span className="dot" aria-hidden="true" />
+                <span>{line.title}</span>
+              </li>
             ))}
-          </div>
+          </ol>
         </section>
-        <Findings snap={snap} />
+        <section aria-label="Message board">
+          <h2>Message board</h2>
+          {lines.length === 0 ? <p className="empty">Start the swarm. Notes land here as each step settles.</p> : null}
+          <ol className="board">
+            {lines.map((line, index) => (
+              <BoardCard key={line.id} line={line} index={index} />
+            ))}
+          </ol>
+        </section>
       </div>
     </main>
   );
 }
 
-function packets(terrace: string, snap: RunSnapshot | null) {
-  if (!snap) return null;
-  if (terrace === "scout" && snap.stage !== "idle") {
-    const status = snap.stage === "scout" ? "running" : snap.stage === "failed" && !snap.brief ? "rejected" : "fulfilled";
-    return <Packet name="Scout" status={status} detail={snap.failure && !snap.brief ? snap.failure : "Mapped the factory"} />;
-  }
-  if (terrace === "workers") {
-    return snap.workers.map((worker) => (
-      <Packet
-        key={worker.id}
-        name={worker.angle}
-        status={worker.status}
-        detail={worker.error || heldLabel(worker.heldBack)}
-      />
-    ));
-  }
-  if (terrace === "synthesis" && (snap.synthesis || snap.stage === "synthesis")) {
-    const status = snap.stage === "synthesis" ? "running" : "fulfilled";
-    return <Packet name="Synthesis" status={status} detail={snap.synthesis || "Reading every note"} />;
-  }
-  if (terrace === "verification" && (snap.stage === "verification" || snap.verification.length > 0)) {
-    const hit = snap.verification[0];
-    const status = snap.stage === "verification" ? "running" : hit?.status === "shrunk_failure" ? "shrunk" : "fulfilled";
-    return <Packet name="Tear" status={status} detail={hit?.counterexample || "Running the property"} />;
-  }
-  return null;
-}
-
-function Packet({ name, status, detail }: { name: string; status: string; detail: string }) {
+function BoardCard({ line, index }: { line: BoardLine; index: number }) {
+  const delay = enterDelays[Math.min(index, enterDelays.length - 1)] ?? 0;
   return (
-    <article className={`packet ${status}`}>
-      <strong>{name}</strong>
-      <span className="meta">
-        {statusWord[status] ?? status}
-        {detail ? ` · ${detail}` : ""}
-      </span>
-    </article>
+    <li
+      className={index === 0 ? "board-card lead-card" : "board-card"}
+      style={{ animationDelay: `${delay}ms` }}
+    >
+      <span className="voice">{line.voice}</span>
+      <strong>{line.title}</strong>
+      <p>{line.body}</p>
+    </li>
   );
 }
 
-function Findings({ snap }: { snap: RunSnapshot | null }) {
-  if (!snap || (snap.promoted.length === 0 && snap.hypotheses.length === 0 && snap.verification.length === 0 && !snap.failure)) {
-    return (
-      <section className="findings">
-        <h2>Checked</h2>
-        <p>Verified lines show up here. Worker notes stay off this bench.</p>
-      </section>
-    );
-  }
+function TearPanel({ snap }: { snap: RunSnapshot | null }) {
+  const hit = snap?.verification[0];
   return (
-    <section className="findings">
-      <h2>Checked</h2>
-      {snap.failure ? <p className="form-error">{snap.failure}</p> : null}
-      {snap.synthesis ? <p>{snap.synthesis}</p> : null}
-      {snap.promoted.map((claim) => (
-        <article key={claim.id} className="finding">
-          <strong>{claim.text}</strong>
-          <p className="mono">{claim.evidence}</p>
-        </article>
-      ))}
-      {snap.hypotheses.map((claim) => (
-        <article key={claim.id} className="finding hypothesis">
-          <strong>{claim.text}</strong>
-          <p className="mono">{claim.evidence}</p>
-        </article>
-      ))}
-      {snap.verification.map((hit) => (
-        <article key={hit.property} className={hit.status === "shrunk_failure" ? "finding fail" : "finding"}>
-          <strong>{hit.status === "shrunk_failure" ? "Shrunk failure" : "Property passed"}</strong>
-          <p>{hit.property}</p>
-          {hit.counterexample ? <p className="mono">{hit.counterexample}</p> : null}
-          <p className="meta">
-            {hit.runs > 0 ? `${hit.runs} runs · ` : ""}
-            {hit.shrinkTrials} shrink trials
-            {hit.replay ? ` · ${hit.replay}` : ""}
-          </p>
-        </article>
-      ))}
+    <section className="tear" aria-label="Tear">
+      <h2>Tear</h2>
+      {hit ? <TearHit hit={hit} /> : <p>{snap?.stage === "verification" ? "Shrinking the coupon property." : "Tear has not run."}</p>}
     </section>
   );
 }
 
-function heldLabel(count: number): string {
-  return count === 1 ? "1 note held" : `${count} notes held`;
+function TearHit({ hit }: { hit: PublicHit }) {
+  const stats = [
+    hit.runs > 0 ? `${hit.runs} runs` : "",
+    `${hit.shrinkTrials} shrink trials`,
+    hit.replay,
+  ].filter(Boolean);
+  return (
+    <article className={hit.status === "shrunk_failure" ? "tear-hit fail" : "tear-hit"}>
+      <strong>{hit.status === "shrunk_failure" ? "Shrunk failure" : "Property passed"}</strong>
+      <p>{hit.property}</p>
+      {hit.counterexample ? <p className="mono">{hit.counterexample}</p> : null}
+      <p className="meta">{stats.join(" · ")}</p>
+    </article>
+  );
+}
+
+function MachineGraph({
+  graph,
+  current,
+  counts,
+  marker,
+  box,
+}: {
+  graph: Graph;
+  current?: string;
+  counts?: WorkerCounts;
+  marker: string;
+  box: { w: number; h: number };
+}) {
+  const at = new Map(graph.nodes.map((node) => [node.id, node]));
+  return (
+    <svg className="graph" viewBox={graph.viewBox} role="img" aria-label={graphLabel(graph, current)}>
+      <defs>
+        <marker id={marker} viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+          <path d="M 0 0 L 10 5 L 0 10 z" />
+        </marker>
+      </defs>
+      {graph.edges.map((edge) => (
+        <Edge key={`${edge.from}-${edge.event}-${edge.to}`} edge={edge} at={at} marker={marker} box={box} />
+      ))}
+      {graph.nodes.map((node) => {
+        const hot = node.id === current || (counts?.[node.id as keyof WorkerCounts] ?? 0) > 0;
+        const count = counts?.[node.id as keyof WorkerCounts];
+        return (
+          <g key={node.id} className={hot ? "state now" : "state"}>
+            <rect x={node.x - box.w / 2} y={node.y - box.h / 2} width={box.w} height={box.h} rx="8" />
+            <text x={node.x} y={count === undefined ? node.y : node.y - 4}>
+              {node.id}
+            </text>
+            {count !== undefined ? (
+              <text className="count" x={node.x} y={node.y + 12}>
+                {count}
+              </text>
+            ) : null}
+          </g>
+        );
+      })}
+    </svg>
+  );
+}
+
+function Edge({
+  edge,
+  at,
+  marker,
+  box,
+}: {
+  edge: GraphEdge;
+  at: Map<string, GraphNode>;
+  marker: string;
+  box: { w: number; h: number };
+}) {
+  const from = at.get(edge.from) ?? { id: edge.from, x: 70, y: 230 };
+  const to = at.get(edge.to);
+  if (!to) return null;
+  const drawn = bend(from, to, edge, box);
+  const width = Math.max(28, edge.event.length * 6.4);
+  return (
+    <g className="edge">
+      <path d={drawn.d} markerEnd={`url(#${marker})`} />
+      <rect x={drawn.label.x - width / 2} y={drawn.label.y - 8} width={width} height={14} rx="3" />
+      <text x={drawn.label.x} y={drawn.label.y + 3}>
+        {edge.event}
+      </text>
+    </g>
+  );
+}
+
+function bend(from: GraphNode, to: GraphNode, edge: GraphEdge, box: { w: number; h: number }): { d: string; label: { x: number; y: number } } {
+  const amount = bendAmount(edge);
+  const dx = to.x - from.x;
+  const dy = to.y - from.y;
+  const len = Math.hypot(dx, dy) || 1;
+  const control = {
+    x: (from.x + to.x) / 2 + (-dy / len) * amount,
+    y: (from.y + to.y) / 2 + (dx / len) * amount,
+  };
+  const hw = box.w / 2;
+  const hh = box.h / 2;
+  const t0 = edgeT(from, control, to, from, hw, hh, "leave");
+  const t1 = edgeT(from, control, to, to, hw, hh, "enter");
+  const tail = onCurve(from, control, to, t0);
+  const tip = onCurve(from, control, to, t1);
+  const label = onCurve(from, control, to, (t0 + t1) / 2);
+  return {
+    d: `M ${tail.x} ${tail.y} Q ${control.x} ${control.y} ${tip.x} ${tip.y}`,
+    label,
+  };
+}
+
+function bendAmount(edge: GraphEdge): number {
+  const key = `${edge.from}->${edge.to}`;
+  if (key === "idle->scout" || key === "scout->workers" || key === "workers->synthesis") return -64;
+  if (key === "idle->workers") return 96;
+  if (key === "synthesis->verification") return -40;
+  if (key === "synthesis->done") return 48;
+  if (key === "verification->done") return 120;
+  if (key === "scout->failed") return 36;
+  if (key === "*->failed") return -26;
+  if (key === "running->rejected") return 100;
+  return 0;
+}
+
+function onCurve(from: GraphNode, control: { x: number; y: number }, to: GraphNode, t: number): { x: number; y: number } {
+  const u = 1 - t;
+  return {
+    x: u * u * from.x + 2 * u * t * control.x + t * t * to.x,
+    y: u * u * from.y + 2 * u * t * control.y + t * t * to.y,
+  };
+}
+
+function edgeT(
+  from: GraphNode,
+  control: { x: number; y: number },
+  to: GraphNode,
+  box: GraphNode,
+  hw: number,
+  hh: number,
+  side: "leave" | "enter",
+): number {
+  let lo = 0;
+  let hi = 1;
+  for (let step = 0; step < 14; step += 1) {
+    const mid = (lo + hi) / 2;
+    const point = onCurve(from, control, to, mid);
+    const inside = Math.abs(point.x - box.x) <= hw && Math.abs(point.y - box.y) <= hh;
+    if (side === "leave") {
+      if (inside) lo = mid;
+      else hi = mid;
+    } else if (inside) hi = mid;
+    else lo = mid;
+  }
+  return side === "leave" ? hi : lo;
+}
+
+function graphLabel(graph: Graph, current: string | undefined): string {
+  const names = graph.nodes.map((node) => node.id).join(", ");
+  return current ? `On ${current}. States ${names}.` : `States ${names}.`;
 }
 
 function stageLabel(stage: string): string {
@@ -252,5 +354,8 @@ function useLocal(): RunSnapshot | null {
   return snapshot;
 }
 
-const root = document.getElementById("root");
-if (root) createRoot(root).render(<App />);
+const root = document.getElementById("root") as (HTMLElement & { __floor?: ReturnType<typeof createRoot> }) | null;
+if (root) {
+  root.__floor ??= createRoot(root);
+  root.__floor.render(<App />);
+}

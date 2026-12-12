@@ -11,6 +11,7 @@
   --sprout: #e5f6d4;
   --danger: #8c2f24;
   --line: #c9d7cc;
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   color: var(--ink);
   background: var(--sky);
   font-family: Figtree, "Avenir Next", sans-serif;
@@ -20,9 +21,7 @@
 
 * { box-sizing: border-box; }
 
-body {
-  margin: 0;
-}
+body { margin: 0; }
 
 button, textarea { font: inherit; color: inherit; }
 
@@ -55,8 +54,15 @@ h1 {
   line-height: 0.88;
 }
 
+h2 {
+  margin: 0 0 8px;
+  font-family: Fraunces, Palatino, serif;
+  font-size: 1.7rem;
+  font-weight: 560;
+}
+
 .leave {
-  max-width: 36rem;
+  max-width: 40rem;
   margin: 12px 0 0;
   font-size: 1.15rem;
 }
@@ -91,7 +97,10 @@ button {
   padding: 10px 16px;
   border-radius: 999px;
   cursor: pointer;
+  transition: transform 160ms var(--ease-out);
 }
+
+button:active:not(:disabled) { transform: scale(0.97); }
 
 button:disabled {
   cursor: progress;
@@ -108,136 +117,151 @@ button:disabled {
 
 .form-error { color: var(--danger); margin: 0; }
 
-.mound {
-  position: relative;
-  margin-top: 12px;
-  padding: 36px 18px 72px;
-  border-radius: 28px 28px 72px 72px;
-  background:
-    radial-gradient(14px 22px at 7% 10px, #34784c 42%, transparent 44%),
-    radial-gradient(12px 20px at 14% 4px, #2c6844 42%, transparent 44%),
-    radial-gradient(11px 18px at 22% 12px, #3c8154 42%, transparent 44%),
-    radial-gradient(13px 20px at 31% 2px, #2a5c3c 42%, transparent 44%),
-    radial-gradient(10px 16px at 78% 8px, #34784c 42%, transparent 44%),
-    radial-gradient(12px 18px at 88% 0, #2f6d46 42%, transparent 44%),
-    var(--sod);
-  box-shadow: 0 22px 0 var(--sod-deep);
-}
+.live { min-height: 1.4em; }
 
-.terraces {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 12px;
-  align-items: start;
-}
-
-.terrace { margin-top: calc(var(--step) * 26px); }
-
-.terrace h2 {
-  margin: 0 0 8px;
-  color: var(--sprout);
-  font-family: "IBM Plex Mono", ui-monospace, monospace;
-  font-size: 13px;
-  font-weight: 500;
-}
-
-.hint {
-  margin: 0 0 8px;
-  color: #d5e6d6;
-  font-size: 13px;
-}
-
-.bench {
-  min-height: 148px;
-  padding: 8px;
-  background: color-mix(in srgb, var(--bench) 92%, var(--sod));
-  border-top: 8px solid var(--moss);
-}
-
-.terrace.active .bench { border-top-color: var(--clay); }
-
-.packet {
-  margin: 0 0 8px;
-  padding: 8px 10px;
+.machine, .tear, .live-grid section {
   background: var(--bench);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: 16px 16px 12px;
+}
+
+.machine { margin-top: 8px; }
+
+.machine h2 + .graph { margin-bottom: 18px; }
+
+.graph {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.edge path {
+  fill: none;
+  stroke: var(--sod);
+  stroke-width: 1.5;
+}
+
+.edge rect { fill: var(--bench); }
+
+.edge text, .state text {
+  font-family: "IBM Plex Mono", ui-monospace, monospace;
+  font-size: 11px;
+  text-anchor: middle;
+  fill: var(--water);
+}
+
+.state rect {
+  fill: var(--bench);
+  stroke: var(--sod);
+  stroke-width: 1.5;
+  transition: fill 160ms var(--ease-out);
+}
+
+.state.now rect { fill: var(--sod); }
+.state.now text { fill: var(--sprout); }
+.state text.count { font-size: 10px; }
+
+marker path { fill: var(--sod); }
+
+.tear { margin-top: 16px; }
+
+.tear-hit {
+  margin: 0;
+  padding: 10px 12px;
   border-left: 4px solid var(--moss);
-  border-radius: 2px 12px 12px 2px;
+  background: color-mix(in srgb, var(--sprout) 55%, white);
 }
 
-.packet.running { border-left-color: var(--clay); }
-.packet.rejected { border-left-color: var(--danger); }
-.packet.shrunk { border-left-color: var(--clay); }
-.packet strong { display: block; }
-.meta {
-  color: var(--held);
-  font-family: "IBM Plex Mono", ui-monospace, monospace;
-  font-size: 12px;
-  overflow-wrap: anywhere;
-}
+.tear-hit.fail { border-left-color: var(--clay); }
+.tear-hit p { margin: 4px 0 0; }
+.tear-hit strong { display: block; }
 
-.below {
+.live-grid {
   display: grid;
-  grid-template-columns: 1.1fr 0.9fr;
-  gap: 28px;
-  margin-top: 36px;
+  grid-template-columns: 0.8fr 1.2fr;
+  gap: 16px;
+  margin-top: 16px;
 }
 
-.roots {
+.leads, .board {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.lead {
   display: flex;
-  flex-wrap: wrap;
   gap: 8px;
-  margin-top: 10px;
+  align-items: baseline;
+  padding: 6px 0;
+  border-bottom: 1px dotted var(--line);
 }
 
-.node {
-  border: 1px solid var(--sod);
+.dot {
+  width: 8px;
+  height: 8px;
   border-radius: 999px;
-  padding: 4px 10px;
-  font-family: "IBM Plex Mono", ui-monospace, monospace;
-  font-size: 12px;
-  background: transparent;
+  background: var(--moss);
+  flex: none;
 }
 
-.node.now {
-  background: var(--sod);
-  color: var(--sprout);
-}
+.tone-ruled-out .dot { background: var(--held); }
+.tone-fail .dot { background: var(--clay); }
+.tone-pass .dot { background: var(--water); }
 
-.findings h2, .roots-wrap h2 {
-  margin: 0 0 8px;
-  font-family: Fraunces, Palatino, serif;
-  font-size: 1.7rem;
-  font-weight: 560;
-}
-
-.finding {
+.board-card {
   margin: 0 0 10px;
   padding: 10px 12px;
-  background: var(--bench);
-  border-left: 4px solid var(--moss);
+  background: white;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  animation: board-in 200ms var(--ease-out) both;
 }
 
-.finding.hypothesis { border-left-color: var(--water); }
-.finding.fail { border-left-color: var(--clay); }
+.board-card.lead-card { animation-name: board-in-lead; }
 
-.finding p { margin: 4px 0 0; }
+.board-card .voice {
+  display: block;
+  font-family: "IBM Plex Mono", ui-monospace, monospace;
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--water);
+}
 
-code, .mono {
+.board-card p {
+  margin: 4px 0 0;
+  white-space: pre-wrap;
+}
+
+.empty { margin: 0; color: var(--held); }
+
+.meta, .mono {
   font-family: "IBM Plex Mono", ui-monospace, monospace;
   font-size: 13px;
   overflow-wrap: anywhere;
 }
 
-.live {
-  min-height: 1.4em;
+.meta { color: var(--held); }
+
+@keyframes board-in {
+  from { opacity: 0; transform: translateY(6px); }
+}
+
+@keyframes board-in-lead {
+  from { opacity: 0; transform: translateY(12px); }
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .board-card:hover { border-color: var(--sod); }
 }
 
 @media (max-width: 800px) {
-  .terraces, .below { grid-template-columns: 1fr; }
-  .terrace { margin-top: 0; }
-  .mound { border-radius: 24px; box-shadow: 0 12px 0 var(--sod-deep); }
+  .live-grid { grid-template-columns: 1fr; }
 }
 
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; }
+  .board-card { animation: none; }
 }
