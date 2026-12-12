@@ -7,7 +7,11 @@ import {
   runStatus,
   stepLabel,
   swarmGraph,
+  lineIsAside,
+  pathCaption,
+  runHops,
   traceGraph,
+  visibleEdgeKeys,
   viewBoxOf,
   workerCaption,
   workerCounts,
@@ -70,6 +74,54 @@ test("the swarm graph draws the start, verify, and fail arrows", () => {
   expect(edges).toContainEqual({ from: "idle", event: "START", to: "scout" });
   expect(edges).toContainEqual({ from: "synthesis", event: "SYNTH_DONE", to: "verification" });
   expect(edges).toContainEqual({ from: "*", event: "FAIL", to: "failed" });
+});
+
+test("a finished run keeps the edges it took and names the path", () => {
+  const trace = ["scout", "workers", "synthesis", "verification", "done"];
+  const hops = runHops(trace, swarmGraph().edges);
+  expect(hops.map((hop) => hop.key)).toEqual([
+    "idle->scout:START",
+    "scout->workers:SCOUT_DONE",
+    "workers->synthesis:WORKERS_SETTLED",
+    "synthesis->verification:SYNTH_DONE",
+    "verification->done:VERIFY_DONE",
+  ]);
+  expect(pathCaption(trace, 1)).toBe(
+    "Idle, then Scout, then Workers, then Synthesis, then Verify, then Done. 1 worker rejected.",
+  );
+  expect(visibleEdgeKeys(hops, null)).toEqual(hops.map((hop) => hop.key));
+  expect(visibleEdgeKeys(hops, "idle")).toEqual([]);
+  expect(visibleEdgeKeys(hops, "workers")).toEqual([
+    "idle->scout:START",
+    "scout->workers:SCOUT_DONE",
+  ]);
+});
+
+test("skip scout and a stop use those edges", () => {
+  expect(runHops(["workers", "synthesis", "done"], swarmGraph().edges).map((hop) => hop.key)).toEqual([
+    "idle->workers:START",
+    "workers->synthesis:WORKERS_SETTLED",
+    "synthesis->done:SYNTH_DONE",
+  ]);
+  expect(runHops(["workers", "failed"], swarmGraph().edges).map((hop) => hop.key)).toEqual([
+    "idle->workers:START",
+    "*->failed:FAIL",
+  ]);
+  expect(runHops(["scout", "failed"], swarmGraph().edges).map((hop) => hop.key)).toEqual([
+    "idle->scout:START",
+    "scout->failed:SCOUT_FAILED",
+  ]);
+  expect(pathCaption([], 0)).toBe("");
+});
+
+test("replay puts the current step's lines in front", () => {
+  const scout = { id: "scout", voice: "scout" as const, title: "Looked", body: "", tone: "note" as const };
+  const worker = { id: "w", voice: "worker" as const, title: "Tests stopped", body: "", tone: "ruled-out" as const };
+  expect(lineIsAside(scout, "workers")).toBe(true);
+  expect(lineIsAside(worker, "workers")).toBe(false);
+  expect(lineIsAside(scout, "done")).toBe(false);
+  expect(lineIsAside(scout, null)).toBe(false);
+  expect(lineIsAside(worker, "idle")).toBe(true);
 });
 
 test("the worker graph draws start, fulfill, and reject", () => {

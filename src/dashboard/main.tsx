@@ -7,16 +7,21 @@ import {
   boardOf,
   claimsOf,
   findingOf,
+  lineIsAside,
+  pathCaption,
+  runHops,
   stateName,
   runStatus,
   stepLabel,
   swarmGraph,
   traceGraph,
+  visibleEdgeKeys,
   workerCaption,
   workerCounts,
   workerGraph,
   type BoardLine,
   type Graph,
+  type TracedEdge,
   type WorkerCounts,
 } from "./liveView.ts";
 import "./floor.css";
@@ -63,6 +68,11 @@ function Floor({ remote, convex }: { remote: unknown; convex: boolean }) {
   const [composing, setComposing] = useState(false);
   const runAtClick = useRef("");
   const promptRef = useRef<HTMLTextAreaElement>(null);
+  const replayTimer = useRef<number | null>(null);
+  const seenStage = useRef<{ runId: string; stage: string } | null>(null);
+  const [cursor, setCursor] = useState<string | null>(null);
+  const [replaying, setReplaying] = useState(false);
+  const [hop, setHop] = useState<{ key: string; nonce: number } | null>(null);
 
   const remoteSnap = remote ? parseSnapshot(remote) : null;
   const snap = pickSnapshot(local, remoteSnap);
@@ -70,6 +80,12 @@ function Floor({ remote, convex }: { remote: unknown; convex: boolean }) {
   const claims = claimsOf(snap);
   const lines = boardOf(snap);
   const counts = workerCounts(snap);
+  const swarm = swarmGraph();
+  const hops = runHops(snap?.trace ?? [], swarm.edges);
+  const shownKeys = visibleEdgeKeys(hops, replaying ? cursor : null);
+  const shown = shownKeys === null ? null : new Set(shownKeys);
+  const caption = pathCaption(snap?.trace ?? [], counts.rejected);
+  const here = replaying ? (cursor ?? snap?.stage) : snap?.stage;
   const issues = claims.filter((claim) => claim.tone === "fail").length;
   const running = busy || finding.status === "running";
   const settled = !busy && (finding.status === "found" || finding.status === "clear" || finding.status === "stopped");
@@ -87,6 +103,61 @@ function Floor({ remote, convex }: { remote: unknown; convex: boolean }) {
   useEffect(() => {
     if (composing) promptRef.current?.focus();
   }, [composing]);
+
+  useEffect(() => {
+    return () => {
+      if (replayTimer.current !== null) window.clearTimeout(replayTimer.current);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!snap) return;
+    const prev = seenStage.current;
+    const switched = !prev || prev.runId !== snap.runId;
+    if (switched) {
+      if (replayTimer.current !== null) window.clearTimeout(replayTimer.current);
+      replayTimer.current = null;
+      setReplaying(false);
+      setCursor(null);
+      setHop(null);
+    } else if (running && prev.stage !== snap.stage) {
+      const next = runHops(snap.trace, swarmGraph().edges).find((item) => item.to === snap.stage);
+      if (next) {
+        const nonce = performance.now();
+        setHop({ key: next.key, nonce });
+        window.setTimeout(() => {
+          setHop((current) => (current?.nonce === nonce ? null : current));
+        }, 240);
+      }
+    }
+    seenStage.current = { runId: snap.runId, stage: snap.stage };
+  }, [snap, running]);
+
+  function startReplay() {
+    if (!snap) return;
+    const steps = runHops(snap.trace, swarm.edges);
+    if (steps.length === 0) return;
+    if (replayTimer.current !== null) window.clearTimeout(replayTimer.current);
+    setReplaying(true);
+    setCursor("idle");
+    setHop(null);
+    let index = 0;
+    const advance = () => {
+      const step = steps[index];
+      if (!step) {
+        replayTimer.current = null;
+        setReplaying(false);
+        setCursor(null);
+        setHop(null);
+        return;
+      }
+      index += 1;
+      setCursor(step.to);
+      setHop({ key: step.key, nonce: performance.now() });
+      replayTimer.current = window.setTimeout(advance, 220);
+    };
+    replayTimer.current = window.setTimeout(advance, 220);
+  }
 
   const source = !convex
     ? "This process"
@@ -145,16 +216,37 @@ function Floor({ remote, convex }: { remote: unknown; convex: boolean }) {
               <span className="key forward">Forward</span>
               <span className="key skip">Skip</span>
               <span className="key stop">Stop</span>
-              The dark step is this run. A filled worker step shows how many.
+              <span className="path-caption">
+                {caption || "The dark step is this run. A filled worker step shows how many."}
+              </span>
+              {settled && hops.length > 0 ? (
+                <button type="button" className="quiet replay" onClick={startReplay} aria-pressed={replaying}>
+                  {replaying ? "Replaying" : "Replay"}
+                </button>
+              ) : null}
             </p>
             <div className="graph-scroll">
               <div className="graph-sheet">
-                <MachineGraph graph={swarmGraph()} current={snap?.stage} marker="swarm-arrow" className="swarm" />
+                <MachineGraph
+                  graph={swarm}
+                  current={here}
+                  shown={shown}
+                  hop={hop}
+                  marker="swarm-arrow"
+                  className="swarm"
+                />
                 <div className="worker-join">
                   <span className="stem" aria-hidden="true" />
                   <p className="join-label">{workerCaption(counts)}</p>
                 </div>
-                <MachineGraph graph={workerGraph()} counts={counts} marker="worker-arrow" className="workers" />
+                <MachineGraph
+                  graph={workerGraph()}
+                  counts={counts}
+                  shown={null}
+                  hop={null}
+                  marker="worker-arrow"
+                  className={replaying && cursor !== "workers" ? "workers quiet" : "workers"}
+                />
               </div>
             </div>
           </section>
@@ -178,7 +270,7 @@ function Floor({ remote, convex }: { remote: unknown; convex: boolean }) {
                 {lines.length === 0 ? <p className="empty">The agents have not spoken yet.</p> : null}
                 <ol className="board">
                   {lines.map((line, index) => (
-                    <BoardCard key={line.id} line={line} index={index} />
+                    <BoardCard key={line.id} line={line} index={index} aside={lineIsAside(line, replaying ? cursor : null)} />
                   ))}
                 </ol>
               </section>
@@ -223,11 +315,11 @@ function Floor({ remote, convex }: { remote: unknown; convex: boolean }) {
   );
 }
 
-function BoardCard({ line, index }: { line: BoardLine; index: number }) {
+function BoardCard({ line, index, aside }: { line: BoardLine; index: number; aside: boolean }) {
   const delay = enterDelays[Math.min(index, enterDelays.length - 1)] ?? 0;
   return (
     <li
-      className={index === 0 ? "board-card lead-card" : "board-card"}
+      className={["board-card", index === 0 ? "lead-card" : "", aside ? "aside" : ""].filter(Boolean).join(" ")}
       style={{ animationDelay: `${delay}ms` }}
     >
       <span className="voice">{roleOf(line)}</span>
@@ -249,12 +341,16 @@ function MachineGraph({
   graph,
   current,
   counts,
+  shown,
+  hop,
   marker,
   className,
 }: {
   graph: Graph;
   current?: string;
   counts?: WorkerCounts;
+  shown: Set<string> | null;
+  hop: { key: string; nonce: number } | null;
   marker: string;
   className: string;
 }) {
@@ -267,16 +363,20 @@ function MachineGraph({
             <path d="M 0 1.2 L 9 5 L 0 8.8 z" fill="context-stroke" />
           </marker>
         </defs>
-        {traced.map((edge) => (
-          <path
-            key={`${edge.event}-${edge.d}`}
-            className={`edge tone-${edge.tone}`}
-            d={edge.d}
-            markerEnd={`url(#${marker})`}
-          >
-            <title>{edge.event}</title>
-          </path>
-        ))}
+        {graph.edges.map((edge, index) => {
+          const drawn = traced[index];
+          if (!drawn) return null;
+          const key = `${edge.from}->${edge.to}:${edge.event}`;
+          return (
+            <EdgePath key={key} edge={drawn} marker={marker} dim={shown !== null && !shown.has(key)} />
+          );
+        })}
+        {hop ? (
+          <TravelDot
+            d={traced[graph.edges.findIndex((edge) => `${edge.from}->${edge.to}:${edge.event}` === hop.key)]?.d}
+            nonce={hop.nonce}
+          />
+        ) : null}
         {className === "swarm" ? (
           <path className="edge tone-forward attach" d="M 548 152 V 318" />
         ) : null}
@@ -317,13 +417,53 @@ function MachineGraph({
             </g>
           );
         })}
-        {traced.map((edge) => (
-          <text key={`${edge.label}-${edge.text.x}`} className={`edge-label tone-${edge.tone}`} x={edge.text.x} y={edge.text.y}>
-            {edge.label}
-          </text>
-        ))}
+        {graph.edges.map((edge, index) => {
+          const drawn = traced[index];
+          if (!drawn) return null;
+          const key = `${edge.from}->${edge.to}:${edge.event}`;
+          const dim = shown !== null && !shown.has(key);
+          return (
+            <text
+              key={`${drawn.label}-${drawn.text.x}`}
+              className={dim ? `edge-label tone-${drawn.tone} dim` : `edge-label tone-${drawn.tone}`}
+              x={drawn.text.x}
+              y={drawn.text.y}
+            >
+              {drawn.label}
+            </text>
+          );
+        })}
     </svg>
   );
+}
+
+function EdgePath({ edge, marker, dim }: { edge: TracedEdge; marker: string; dim: boolean }) {
+  return (
+    <path
+      className={["edge", `tone-${edge.tone}`, dim ? "dim" : ""].filter(Boolean).join(" ")}
+      d={edge.d}
+      markerEnd={`url(#${marker})`}
+    >
+      <title>{edge.event}</title>
+    </path>
+  );
+}
+
+function TravelDot({ d, nonce }: { d: string | undefined; nonce: number }) {
+  const ref = useRef<SVGCircleElement>(null);
+  useEffect(() => {
+    const node = ref.current;
+    if (!node || !d) return;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    node.style.opacity = "1";
+    const animation = node.animate(
+      [{ offsetDistance: "0%" }, { offsetDistance: "100%" }],
+      { duration: 200, easing: "cubic-bezier(0.77, 0, 0.175, 1)", fill: "forwards" },
+    );
+    return () => animation.cancel();
+  }, [d, nonce]);
+  if (!d) return null;
+  return <circle ref={ref} className="token" r="5" style={{ offsetPath: `path('${d}')` }} />;
 }
 
 function graphLabel(graph: Graph, current: string | undefined): string {

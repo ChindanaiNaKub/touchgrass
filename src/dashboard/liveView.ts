@@ -1,5 +1,6 @@
 import { edgesOf, swarmMachine, workerMachine } from "../domain/machine.ts";
 import type { PublicHit, RunSnapshot } from "../domain/snapshot.ts";
+import { isStage } from "../domain/types.ts";
 
 export type GraphEdge = { from: string; event: string; to: string };
 
@@ -124,6 +125,69 @@ const routes: Record<string, Route> = {
 
 export function traceGraph(graph: Graph): TracedEdge[] {
   return graph.edges.map((edge) => traceEdge(graph, edge));
+}
+
+export type RunHop = { from: string; to: string; key: string };
+
+export function runPath(trace: readonly string[]): string[] {
+  const path = ["idle"];
+  for (const step of trace) {
+    if (!isStage(step) || path[path.length - 1] === step) continue;
+    path.push(step);
+  }
+  return path;
+}
+
+export function runHops(trace: readonly string[], edges: readonly GraphEdge[]): RunHop[] {
+  const path = runPath(trace);
+  const hops: RunHop[] = [];
+  for (let i = 1; i < path.length; i += 1) {
+    const from = path[i - 1] ?? "idle";
+    const to = path[i] ?? "done";
+    const key = edgeKey(from, to, edges);
+    if (key) hops.push({ from, to, key });
+  }
+  return hops;
+}
+
+export function visibleEdgeKeys(hops: readonly RunHop[], cursor: string | null): string[] | null {
+  if (hops.length === 0) return null;
+  if (!cursor) return hops.map((hop) => hop.key);
+  if (cursor === "idle") return [];
+  const index = hops.findIndex((hop) => hop.to === cursor);
+  if (index === -1) return hops.map((hop) => hop.key);
+  return hops.slice(0, index + 1).map((hop) => hop.key);
+}
+
+export function pathCaption(trace: readonly string[], rejected: number): string {
+  const path = runPath(trace);
+  if (path.length < 2) return "";
+  const walked = path.map((id) => stateName(id)).join(", then ");
+  if (rejected === 1) return `${walked}. 1 worker rejected.`;
+  if (rejected > 1) return `${walked}. ${rejected} workers rejected.`;
+  return `${walked}.`;
+}
+
+export function lineStep(line: BoardLine): string {
+  if (line.voice === "scout") return "scout";
+  if (line.voice === "worker") return "workers";
+  if (line.voice === "synthesis") return "synthesis";
+  if (line.voice === "tear") return "verification";
+  return "failed";
+}
+
+export function lineIsAside(line: BoardLine, cursor: string | null): boolean {
+  if (!cursor || cursor === "done") return false;
+  if (cursor === "idle") return true;
+  return lineStep(line) !== cursor;
+}
+
+function edgeKey(from: string, to: string, edges: readonly GraphEdge[]): string | null {
+  const exact = edges.find((edge) => edge.from === from && edge.to === to);
+  if (exact) return `${exact.from}->${exact.to}:${exact.event}`;
+  if (to !== "failed") return null;
+  const stop = edges.find((edge) => edge.from === "*" && edge.to === "failed");
+  return stop ? `${stop.from}->${stop.to}:${stop.event}` : null;
 }
 
 function traceEdge(graph: Graph, edge: GraphEdge): TracedEdge {
