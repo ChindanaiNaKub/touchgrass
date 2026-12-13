@@ -104,7 +104,7 @@ Confirm that `cwd` is the absolute path of the TouchGrass checkout.
 Confirm that `bun` is on the `PATH` that the client uses.
 Restart the client so that the client reads its config file again.
 
-### The floor shows no machine after the test call
+### The floor shows no machine after register_machine
 
 Confirm that `tools/list` returned `register_machine`.
 Repeat the `register_machine` call from the verify step.
