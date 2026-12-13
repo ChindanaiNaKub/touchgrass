@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { actorId, machineId } from "./ids.ts";
+import { actorId, machineId, testRunId } from "./ids.ts";
 import type { MachineConfig } from "./machine.ts";
 import { parseSessionWire } from "./parse.ts";
 import {
@@ -8,6 +8,7 @@ import {
   fromWire,
   getSnapshot,
   listActors,
+  recordTestRun,
   registerMachine,
   send,
   toWire,
@@ -66,6 +67,75 @@ test("parseSessionWire then fromWire rebuilds a session", () => {
   expect(session.ok).toBe(true);
   if (!session.ok) throw new Error("fromWire failed");
   expect(listActors(session.value).map((actor) => actor.id)).toEqual([actorId("lamp")]);
+});
+
+test("a test run survives the wire round trip with its counterexample", () => {
+  const registered = registerMachine(emptySession(), { id: machineId("toggle"), config: toggle });
+  if (!registered.ok) throw new Error("register failed");
+  const recorded = recordTestRun(registered.value.session, {
+    id: testRunId("run-9"),
+    machineId: machineId("toggle"),
+    tool: "property_test",
+    result: {
+      ok: false,
+      error: {
+        code: "counterexample",
+        events: [{ type: "TOGGLE" }],
+        expected: "on",
+        actual: "off",
+      },
+    },
+  });
+  if (!recorded.ok) throw new Error("record failed");
+
+  const raw = JSON.parse(JSON.stringify(toWire(recorded.value.session)));
+  const parsed = parseSessionWire(raw);
+  expect(parsed.ok).toBe(true);
+  if (!parsed.ok) throw new Error("parse failed");
+  const restored = fromWire(parsed.value);
+  expect(restored.ok).toBe(true);
+  if (!restored.ok) throw new Error("fromWire failed");
+  expect(toWire(restored.value).events).toEqual(raw.events);
+  expect(toWire(restored.value).events.at(-1)).toEqual({
+    kind: "test_run",
+    seq: 1,
+    at: recorded.value.event.at,
+    id: "run-9",
+    machineId: "toggle",
+    tool: "property_test",
+    result: {
+      ok: false,
+      error: {
+        code: "counterexample",
+        events: [{ type: "TOGGLE" }],
+        expected: "on",
+        actual: "off",
+      },
+    },
+  });
+});
+
+test("parseSessionWire rejects a stored counterexample without expected", () => {
+  const bad = parseSessionWire({
+    machines: [],
+    actors: [],
+    events: [
+      {
+        kind: "test_run",
+        seq: 1,
+        at: 10,
+        id: "run-1",
+        machineId: "toggle",
+        tool: "property_test",
+        result: {
+          ok: false,
+          error: { code: "counterexample", events: [{ type: "TOGGLE" }], actual: "off" },
+        },
+      },
+    ],
+  });
+  expect(bad.ok).toBe(false);
+  if (!bad.ok) expect(bad.error.path).toBe("events[0].result.error.expected");
 });
 
 test("fromWire rejects an actor whose machine is missing", () => {

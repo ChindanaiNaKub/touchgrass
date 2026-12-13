@@ -127,6 +127,7 @@ export function activeStateId(snapshot: SnapshotView | null | undefined): string
 export function trailOf(events: readonly InspectEvent[], limit = 24): TrailLine[] {
   const lines: TrailLine[] = [];
   for (const event of events) {
+    if (event.kind === "test_run") continue;
     lines.push({
       seq: event.seq,
       at: event.at,
@@ -157,7 +158,9 @@ export function projectFloor(
     activeState: activeStateId(snapshot),
     active,
     graph: machine ? layoutGraph(machine.config) : null,
-    trail: trailOf(events.filter((event) => !actor || event.actorId === actor.id)),
+    trail: trailOf(
+      events.filter((event) => !actor || ("actorId" in event && event.actorId === actor.id)),
+    ),
   };
 }
 
@@ -168,7 +171,10 @@ function lineText(event: InspectEvent): string {
   if (event.kind === "event") {
     return `${event.event.type}`;
   }
-  return `→ ${formatValue(event.snapshot.value)} (${event.snapshot.status})`;
+  if (event.kind === "snapshot") {
+    return `→ ${formatValue(event.snapshot.value)} (${event.snapshot.status})`;
+  }
+  return `test ${event.tool} ${event.result.ok ? "ok" : "failed"}`;
 }
 
 function formatValue(value: unknown): string {

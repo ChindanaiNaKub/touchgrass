@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { assign } from "xstate";
-import { actorId, machineId } from "./ids.ts";
+import { actorId, machineId, testRunId } from "./ids.ts";
 import type { MachineConfig } from "./machine.ts";
 import type { Result } from "./session.ts";
 import {
@@ -13,6 +13,7 @@ import {
   listActors,
   listMachines,
   nextSeq,
+  recordTestRun,
   registerMachine,
   send,
   type Session,
@@ -265,6 +266,118 @@ test("the trail trims to the newest events while seq keeps rising", () => {
   expect(events).toHaveLength(INSPECT_LIMIT);
   expect(events.at(-1)?.seq).toBe(sends * 2 + 1);
   expect(events[0]?.seq).toBe(sends * 2 + 1 - INSPECT_LIMIT + 1);
+});
+
+test("recordTestRun appends a passing run to the trail with the next seq", () => {
+  const { session } = withTraffic();
+  const clock = clockFrom(9000);
+  const recorded = unwrap(
+    recordTestRun(
+      session,
+      {
+        id: testRunId("run-1"),
+        machineId: machineId("traffic"),
+        tool: "test_paths",
+        result: { ok: true, coverage: { paths: 2, states: ["red"], transitions: ["red-NEXT-green"] } },
+      },
+      clock,
+    ),
+    "record",
+  );
+  const events = getInspectEvents(recorded.session);
+  expect(events).toHaveLength(2);
+  expect(recorded.event).toEqual({
+    kind: "test_run",
+    seq: 2,
+    at: 9001,
+    id: testRunId("run-1"),
+    machineId: machineId("traffic"),
+    tool: "test_paths",
+    result: { ok: true, coverage: { paths: 2, states: ["red"], transitions: ["red-NEXT-green"] } },
+  });
+  expect(events.at(-1)).toEqual(recorded.event);
+});
+
+test("recordTestRun keeps the counterexample payload on a failing run", () => {
+  const { session } = withTraffic();
+  const recorded = unwrap(
+    recordTestRun(session, {
+      machineId: machineId("traffic"),
+      tool: "property_test",
+      result: {
+        ok: false,
+        error: {
+          code: "counterexample",
+          events: [{ type: "NEXT" }],
+          expected: "green",
+          actual: "red",
+        },
+      },
+    }),
+    "record",
+  );
+  expect(recorded.event.result.ok).toBe(false);
+  if (!recorded.event.result.ok) {
+    expect(recorded.event.result.error).toEqual({
+      code: "counterexample",
+      events: [{ type: "NEXT" }],
+      expected: "green",
+      actual: "red",
+    });
+  }
+  expect(JSON.parse(JSON.stringify(recorded.event))).toEqual(recorded.event);
+});
+
+test("recordTestRun for an unknown machine fails and appends nothing", () => {
+  const { session } = withTraffic();
+  const recorded = recordTestRun(session, {
+    machineId: machineId("gone"),
+    tool: "test_paths",
+    result: { ok: true, coverage: { paths: 0, states: [], transitions: [] } },
+  });
+  expect(recorded.ok).toBe(false);
+  if (!recorded.ok) expect(recorded.error.code).toBe("machine_missing");
+  expect(getInspectEvents(session)).toHaveLength(1);
+});
+
+test("a retried recordTestRun with the same id returns the stored event", () => {
+  const { session } = withTraffic();
+  const first = unwrap(
+    recordTestRun(session, {
+      id: testRunId("run-1"),
+      machineId: machineId("traffic"),
+      tool: "property_test",
+      result: { ok: true, coverage: { paths: 0, states: [], transitions: [], runs: 3 } },
+    }),
+    "first",
+  );
+  const again = unwrap(
+    recordTestRun(first.session, {
+      id: testRunId("run-1"),
+      machineId: machineId("traffic"),
+      tool: "property_test",
+      result: { ok: true, coverage: { paths: 0, states: [], transitions: [], runs: 3 } },
+    }),
+    "retry",
+  );
+  expect(again.session).toBe(first.session);
+  expect(again.event).toEqual(first.event);
+  expect(getInspectEvents(again.session)).toHaveLength(2);
+});
+
+test("an actor filter excludes test runs and an unfiltered trail includes them", () => {
+  const { session } = withTraffic();
+  const recorded = unwrap(
+    recordTestRun(session, {
+      machineId: machineId("traffic"),
+      tool: "test_paths",
+      result: { ok: true, coverage: { paths: 1, states: [], transitions: [] } },
+    }),
+    "record",
+  );
+  expect(getInspectEvents(recorded.session, { actorId: actorId("a1") })).toHaveLength(1);
+  expect(getInspectEvents(recorded.session)).toHaveLength(2);
+  expect(getInspectEvents(recorded.session).at(-1)?.kind).toBe("test_run");
 });
 
 test("a resumed actor does not replay entry actions", () => {
