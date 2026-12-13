@@ -7,12 +7,14 @@ import {
   send,
   type InspectEvent,
 } from "../domain/session.ts";
-import { actorId, machineId } from "../domain/ids.ts";
+import { actorId, machineId, testRunId } from "../domain/ids.ts";
 import {
   activeSet,
   activeStateId,
+  counterexampleHighlight,
   layoutGraph,
   projectFloor,
+  testRunsOf,
   trailOf,
 } from "./graph.ts";
 
@@ -93,6 +95,97 @@ test("projectFloor highlights the live actor state and builds a trail", () => {
   expect(floor.graph?.nodes.some((node) => node.id === "green")).toBe(true);
   expect(floor.trail.some((line) => line.text === "NEXT")).toBe(true);
   expect(floor.trail.at(-1)?.text).toContain("green");
+});
+
+const toggle: MachineConfig = {
+  id: "toggle",
+  initial: "off",
+  states: {
+    off: { on: { TOGGLE: "on" } },
+    on: { on: { TOGGLE: "off" } },
+  },
+};
+
+function failRun(seq: number, events: readonly { type: string }[]): InspectEvent {
+  return {
+    kind: "test_run",
+    seq,
+    at: seq,
+    id: testRunId(`r${seq}`),
+    machineId: machineId("toggle"),
+    tool: "property_test",
+    result: {
+      ok: false,
+      error: { code: "counterexample", events, expected: "on", actual: "off" },
+    },
+  };
+}
+
+function passRun(seq: number): InspectEvent {
+  return {
+    kind: "test_run",
+    seq,
+    at: seq,
+    id: testRunId(`r${seq}`),
+    machineId: machineId("toggle"),
+    tool: "test_paths",
+    result: { ok: true, coverage: { paths: 2, states: ["off", "on"], transitions: [] } },
+  };
+}
+
+test("testRunsOf returns runs newest first and caps the list", () => {
+  const events: InspectEvent[] = [
+    failRun(1, [{ type: "TOGGLE" }]),
+    { kind: "event", seq: 2, at: 2, actorId: actorId("a1"), event: { type: "TOGGLE" }, source: null },
+    passRun(3),
+    failRun(4, [{ type: "TOGGLE" }]),
+  ];
+  expect(testRunsOf(events).map((run) => run.seq)).toEqual([4, 3, 1]);
+  expect(testRunsOf(events, 2).map((run) => run.seq)).toEqual([4, 3]);
+});
+
+test("counterexampleHighlight walks states and edges from the initial state", () => {
+  const run = failRun(1, [{ type: "TOGGLE" }, { type: "TOGGLE" }]);
+  if (run.kind !== "test_run") throw new Error("run");
+  const highlight = counterexampleHighlight(run, toggle);
+  expect([...highlight.states].sort()).toEqual(["off", "on"]);
+  expect([...highlight.edges].sort()).toEqual(["off->on:TOGGLE", "on->off:TOGGLE"]);
+});
+
+test("counterexampleHighlight is empty for a pass and stops at an illegal event", () => {
+  const pass = passRun(1);
+  if (pass.kind !== "test_run") throw new Error("pass");
+  expect(counterexampleHighlight(pass, toggle)).toEqual({
+    states: new Set(),
+    edges: new Set(),
+  });
+
+  const illegal = failRun(2, [{ type: "TOGGLE" }, { type: "BOGUS" }, { type: "TOGGLE" }]);
+  if (illegal.kind !== "test_run") throw new Error("illegal");
+  const highlight = counterexampleHighlight(illegal, toggle);
+  expect([...highlight.edges]).toEqual(["off->on:TOGGLE"]);
+  expect([...highlight.states].sort()).toEqual(["off", "on"]);
+});
+
+test("projectFloor draws the run machine with no actor and defaults to the newest fail", () => {
+  const events: InspectEvent[] = [failRun(1, [{ type: "TOGGLE" }]), passRun(2)];
+  const floor = projectFloor([{ id: machineId("toggle"), config: toggle }], [], events);
+  expect(floor.selectedRun?.seq).toBe(1);
+  expect(floor.graph?.nodes.map((node) => node.id).sort()).toEqual(["off", "on"]);
+  expect(floor.cexStates).toEqual(new Set(["off", "on"]));
+  expect(floor.cexEdges).toEqual(new Set(["off->on:TOGGLE"]));
+  expect(floor.trail.some((line) => line.kind === "test_run")).toBe(false);
+
+  const selected = projectFloor(
+    [{ id: machineId("toggle"), config: toggle }],
+    [],
+    events,
+    undefined,
+    testRunId("r2"),
+  );
+  expect(selected.selectedRun?.seq).toBe(2);
+  expect(selected.cexStates.size).toBe(0);
+  expect(selected.cexEdges.size).toBe(0);
 });
 
 test("trailOf keeps the newest lines within the limit", () => {
