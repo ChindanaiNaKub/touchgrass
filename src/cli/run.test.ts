@@ -18,6 +18,10 @@ function client(overrides: Partial<SessionClient> = {}): SessionClient {
     getSnapshot: async () => ok({ snapshot: { value: "red" } }),
     listActors: async () => ok({ actors: [] }),
     getInspectEvents: async () => ok({ events: [] }),
+    getSession: async () => ok({ machines: [], actors: [], events: [] }),
+    testPaths: async () => ok({ coverage: { paths: 1, states: [], transitions: [] } }),
+    propertyTest: async () =>
+      ok({ coverage: { paths: 0, states: [], transitions: [], runs: 1 } }),
     ...overrides,
   };
 }
@@ -94,6 +98,51 @@ test("runCommand wires each verb and prints JSON", async () => {
     "snap:a1",
     "list",
     'events:{"since":0,"limit":10,"actorId":"a1"}',
+  ]);
+});
+
+test("test-paths and property-test wire through", async () => {
+  const calls: string[] = [];
+  const wired = client({
+    testPaths: async (args) => {
+      calls.push(`paths:${JSON.stringify(args)}`);
+      return ok({ coverage: { paths: 2, states: ['"off"'], transitions: [] } });
+    },
+    propertyTest: async (args) => {
+      calls.push(`prop:${JSON.stringify(args)}`);
+      return ok({ coverage: { paths: 0, states: [], transitions: [], runs: 5 } });
+    },
+  });
+
+  const paths = await runCommand(
+    {
+      name: "test-paths",
+      machineId: "toggle",
+      sutModule: "./sut.ts",
+      kind: "shortest",
+    },
+    wired,
+  );
+  expect(paths.exitCode).toBe(0);
+  expect(paths.stdout).toContain('"paths": 2');
+
+  const prop = await runCommand(
+    {
+      name: "property-test",
+      machineId: "toggle",
+      sutModule: "./sut.ts",
+      numberOfRuns: 5,
+      maxLength: 4,
+      seed: 1,
+    },
+    wired,
+  );
+  expect(prop.exitCode).toBe(0);
+  expect(prop.stdout).toContain('"runs": 5');
+
+  expect(calls).toEqual([
+    'paths:{"machineId":"toggle","sutModule":"./sut.ts","kind":"shortest"}',
+    'prop:{"machineId":"toggle","sutModule":"./sut.ts","numberOfRuns":5,"maxLength":4,"seed":1}',
   ]);
 });
 

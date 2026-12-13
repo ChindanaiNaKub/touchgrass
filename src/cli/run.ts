@@ -55,6 +55,30 @@ export async function runCommand(
     return fromTool(await client.listActors());
   }
 
+  if (command.name === "test-paths") {
+    return fromTool(
+      await client.testPaths({
+        machineId: command.machineId,
+        sutModule: command.sutModule,
+        ...(command.kind !== undefined ? { kind: command.kind } : {}),
+      }),
+    );
+  }
+
+  if (command.name === "property-test") {
+    return fromTool(
+      await client.propertyTest({
+        machineId: command.machineId,
+        sutModule: command.sutModule,
+        ...(command.numberOfRuns !== undefined
+          ? { numberOfRuns: command.numberOfRuns }
+          : {}),
+        ...(command.maxLength !== undefined ? { maxLength: command.maxLength } : {}),
+        ...(command.seed !== undefined ? { seed: command.seed } : {}),
+      }),
+    );
+  }
+
   const query: { since?: number; limit?: number; actorId?: string } = {};
   if (command.since !== undefined) query.since = command.since;
   if (command.limit !== undefined) query.limit = command.limit;

@@ -1,3 +1,8 @@
+import {
+  runPathsAgainstSession,
+  runPropertyAgainstSession,
+} from "../test-model/session-run.ts";
+
 export type ToolResult = { readonly ok: boolean; readonly body: unknown };
 
 export type SessionClient = {
@@ -10,6 +15,20 @@ export type SessionClient = {
     since?: number;
     limit?: number;
     actorId?: string;
+  }) => Promise<ToolResult>;
+  getSession: () => Promise<ToolResult>;
+  testPaths: (args: {
+    machineId: string;
+    sutModule: string;
+    kind?: "shortest" | "simple";
+  }) => Promise<ToolResult>;
+  propertyTest: (args: {
+    machineId: string;
+    sutModule: string;
+    numberOfRuns?: number;
+    maxLength?: number;
+    eventTypes?: string[];
+    seed?: number;
   }) => Promise<ToolResult>;
 };
 
@@ -65,13 +84,15 @@ export function createSessionClient(baseUrl?: string): SessionClient {
     }
   }
 
+  const getSession = () => get("/api/session");
+
   return {
     registerMachine: (body) => post("/api/register_machine", body),
     createActor: (body) => post("/api/create_actor", body),
     send: (body) => post("/api/send", body),
     getSnapshot: (actorId) => get("/api/snapshot", { actorId }),
     listActors: async () => {
-      const result = await get("/api/session");
+      const result = await getSession();
       if (!result.ok || !isRecord(result.body) || !Array.isArray(result.body.actors)) {
         return result;
       }
@@ -88,5 +109,8 @@ export function createSessionClient(baseUrl?: string): SessionClient {
       }
       return { ok: true, body: { events: result.body.events } };
     },
+    getSession,
+    testPaths: (args) => runPathsAgainstSession(getSession, args),
+    propertyTest: (args) => runPropertyAgainstSession(getSession, args),
   };
 }
