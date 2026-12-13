@@ -4,9 +4,6 @@ A local Stately-style session for coding agents. An agent registers an XState ma
 starts actors, sends events and reads snapshots. The session is a plain value, so HTTP,
 MCP, CLI and the floor all read and write through the same domain.
 
-This PR ships the session core. MCP tools (PR-2), the live floor (PR-3), the CLI (PR-4),
-property tests (PR-5) and Convex persistence (PR-6) come later.
-
 ## Session API
 
 ```ts
@@ -22,8 +19,8 @@ import {
 Every verb takes a `Session` and returns `{ session, <the thing you asked for> }` or a
 typed `SessionError` value. Nothing in the domain throws on input.
 
-- `registerMachine` compiles a config once. `after` and `invoke` are rejected: PR-1
-  actors are event-driven and keep no liveness between calls.
+- `registerMachine` compiles a config once. `after` and `invoke` are rejected: actors are
+  event-driven and keep no liveness between calls.
 - `createActor` is idempotent by actor id, so a retried tool call is safe.
 - `send` resumes the actor from its `SnapshotView`, applies one event, drops the ref.
   An unhandled event is `event_not_handled`, not a silent no-op.
@@ -36,9 +33,43 @@ typed `SessionError` value. Nothing in the domain throws on input.
 
 ```sh
 bun run dev      # session server on http://127.0.0.1:8787
+bun run mcp      # stdio MCP client against TOUCHGRASS_URL (default 8787)
 bun test
 bun run typecheck
 ```
 
-The server exposes `GET /api/session` and `POST /api/register_machine`, `/api/create_actor`
-and `/api/send`. `GET /` lists the routes.
+The server exposes `GET /api/session`, `GET /api/snapshot`, and `POST` for
+`/api/register_machine`, `/api/create_actor`, and `/api/send`. `GET /` lists the routes.
+
+## Connect MCP
+
+Point an MCP client at `bun run mcp`. Keep `bun run dev` running in another process.
+Override the session URL with `TOUCHGRASS_URL` when the server is not on 8787.
+
+Tools:
+
+| Tool | Does |
+| --- | --- |
+| `register_machine` | `{ id, config }` → compile and store a machine |
+| `create_actor` | `{ machineId, id?, input? }` → start (or reuse) an actor |
+| `send` | `{ actorId, event }` → one transition |
+| `get_snapshot` | `{ actorId }` → current snapshot |
+| `list_actors` | every live actor |
+| `get_inspect_events` | `{ since?, limit?, actorId? }` → inspect trail |
+
+Example MCP config:
+
+```json
+{
+  "mcpServers": {
+    "touchgrass": {
+      "command": "bun",
+      "args": ["run", "mcp"],
+      "cwd": "/path/to/touchgrass",
+      "env": { "TOUCHGRASS_URL": "http://127.0.0.1:8787" }
+    }
+  }
+}
+```
+
+Later: live floor (PR-3), CLI (PR-4), property tests (PR-5), Convex persistence (PR-6).
