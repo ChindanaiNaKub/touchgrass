@@ -100,8 +100,8 @@ test("a test run survives the wire round trip with its counterexample", () => {
     kind: "test_run",
     seq: 1,
     at: recorded.value.event.at,
-    id: "run-9",
-    machineId: "toggle",
+    id: testRunId("run-9"),
+    machineId: machineId("toggle"),
     tool: "property_test",
     result: {
       ok: false,

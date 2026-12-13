@@ -10,8 +10,10 @@ import {
   listMachines,
   parseCreateActorInput,
   parseInspectQuery,
+  parseRecordTestRunInput,
   parseRegisterMachineInput,
   parseSendInput,
+  recordTestRun,
   registerMachine,
   send,
   toWire,
@@ -118,6 +120,16 @@ Bun.serve({
         if (!result.ok) return failed(result.error);
         publish(result.value.session);
         return Response.json({ actor: result.value.actor });
+      },
+    },
+    "/api/record_test_run": {
+      POST: async (req) => {
+        const input = parseRecordTestRunInput(await body(req));
+        if (!input.ok) return failed(input.error);
+        const result = recordTestRun(session, input.value);
+        if (!result.ok) return failed(result.error);
+        publish(result.value.session);
+        return Response.json({ event: result.value.event });
       },
     },
     "/api/send": {

@@ -73,8 +73,10 @@ const deps: McpDeps = {
     }
     return { ok: true, body: { events: result.body.events } };
   },
-  testPaths: (args) => runPathsAgainstSession(fetchSession, args),
-  propertyTest: (args) => runPropertyAgainstSession(fetchSession, args),
+  testPaths: (args) =>
+    runPathsAgainstSession(fetchSession, args, (body) => post("/api/record_test_run", body)),
+  propertyTest: (args) =>
+    runPropertyAgainstSession(fetchSession, args, (body) => post("/api/record_test_run", body)),
 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
