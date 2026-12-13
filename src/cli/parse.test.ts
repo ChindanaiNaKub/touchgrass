@@ -81,6 +81,57 @@ test("create, send, snapshot, list, and inspect route flags", async () => {
   });
 });
 
+test("test-paths and property-test parse flags", async () => {
+  const paths = await parseArgs([
+    "test-paths",
+    "--machine",
+    "toggle",
+    "--sut",
+    "./sut.ts",
+    "--kind",
+    "simple",
+  ]);
+  expect(paths).toEqual({
+    ok: true,
+    command: {
+      name: "test-paths",
+      machineId: "toggle",
+      sutModule: "./sut.ts",
+      kind: "simple",
+    },
+  });
+
+  const prop = await parseArgs([
+    "property-test",
+    "--machine",
+    "toggle",
+    "--sut",
+    "./sut.ts",
+    "--runs",
+    "25",
+    "--max-length",
+    "8",
+    "--seed",
+    "1",
+  ]);
+  expect(prop).toEqual({
+    ok: true,
+    command: {
+      name: "property-test",
+      machineId: "toggle",
+      sutModule: "./sut.ts",
+      numberOfRuns: 25,
+      maxLength: 8,
+      seed: 1,
+    },
+  });
+
+  expect((await parseArgs(["test-paths", "--machine", "t"])).ok).toBe(false);
+  expect((await parseArgs(["test-paths", "--machine", "t", "--sut", "s", "--kind", "all"])).ok).toBe(
+    false,
+  );
+});
+
 test("unknown command, unknown flags, and bad numbers fail", async () => {
   expect((await parseArgs(["drop"])).ok).toBe(false);
   expect((await parseArgs(["list", "--actor", "a1"])).ok).toBe(false);

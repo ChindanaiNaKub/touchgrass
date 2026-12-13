@@ -13,6 +13,19 @@ export type McpDeps = {
     limit?: number;
     actorId?: string;
   }) => Promise<ToolResult>;
+  testPaths: (args: {
+    machineId: string;
+    sutModule: string;
+    kind?: "shortest" | "simple";
+  }) => Promise<ToolResult>;
+  propertyTest: (args: {
+    machineId: string;
+    sutModule: string;
+    numberOfRuns?: number;
+    maxLength?: number;
+    eventTypes?: string[];
+    seed?: number;
+  }) => Promise<ToolResult>;
 };
 
 const tools = [
@@ -79,6 +92,43 @@ const tools = [
       },
     },
   },
+  {
+    name: "test_paths",
+    description:
+      "Model-based path coverage: walk shortest or simple paths on a registered machine and compare a local SUT module's read() to each state.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        machineId: { type: "string" },
+        sutModule: {
+          type: "string",
+          description: "Path to a module that exports create() → { send, read }",
+        },
+        kind: { type: "string", enum: ["shortest", "simple"] },
+      },
+      required: ["machineId", "sutModule"],
+    },
+  },
+  {
+    name: "property_test",
+    description:
+      "Property-based test: random event sequences (fast-check) against a registered machine oracle and a local SUT. Failures shrink to a minimal counterexample.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        machineId: { type: "string" },
+        sutModule: {
+          type: "string",
+          description: "Path to a module that exports create() → { send, read }",
+        },
+        numberOfRuns: { type: "integer", minimum: 1 },
+        maxLength: { type: "integer", minimum: 0 },
+        eventTypes: { type: "array", items: { type: "string" } },
+        seed: { type: "integer" },
+      },
+      required: ["machineId", "sutModule"],
+    },
+  },
 ];
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -114,7 +164,7 @@ export async function handleMcp(
       result: {
         protocolVersion: "2024-11-05",
         capabilities: { tools: {} },
-        serverInfo: { name: "touchgrass", version: "0.2.0" },
+        serverInfo: { name: "touchgrass", version: "0.3.0" },
       },
     };
   }
@@ -178,6 +228,81 @@ export async function handleMcp(
       query.actorId = args.actorId;
     }
     return fromResult(id, await deps.getInspectEvents(query));
+  }
+  if (name === "test_paths") {
+    if (typeof args.machineId !== "string" || args.machineId.trim().length === 0) {
+      return toolText(id, "test_paths needs machineId (string).", true);
+    }
+    if (typeof args.sutModule !== "string" || args.sutModule.trim().length === 0) {
+      return toolText(id, "test_paths needs sutModule (string path).", true);
+    }
+    let kind: "shortest" | "simple" | undefined;
+    if (args.kind !== undefined) {
+      if (args.kind !== "shortest" && args.kind !== "simple") {
+        return toolText(id, "test_paths kind must be shortest or simple.", true);
+      }
+      kind = args.kind;
+    }
+    return fromResult(
+      id,
+      await deps.testPaths({
+        machineId: args.machineId,
+        sutModule: args.sutModule,
+        ...(kind !== undefined ? { kind } : {}),
+      }),
+    );
+  }
+  if (name === "property_test") {
+    if (typeof args.machineId !== "string" || args.machineId.trim().length === 0) {
+      return toolText(id, "property_test needs machineId (string).", true);
+    }
+    if (typeof args.sutModule !== "string" || args.sutModule.trim().length === 0) {
+      return toolText(id, "property_test needs sutModule (string path).", true);
+    }
+    const body: {
+      machineId: string;
+      sutModule: string;
+      numberOfRuns?: number;
+      maxLength?: number;
+      eventTypes?: string[];
+      seed?: number;
+    } = { machineId: args.machineId, sutModule: args.sutModule };
+    if (args.numberOfRuns !== undefined) {
+      if (
+        typeof args.numberOfRuns !== "number" ||
+        !Number.isInteger(args.numberOfRuns) ||
+        args.numberOfRuns < 1
+      ) {
+        return toolText(id, "property_test numberOfRuns must be a whole number ≥ 1.", true);
+      }
+      body.numberOfRuns = args.numberOfRuns;
+    }
+    if (args.maxLength !== undefined) {
+      if (
+        typeof args.maxLength !== "number" ||
+        !Number.isInteger(args.maxLength) ||
+        args.maxLength < 0
+      ) {
+        return toolText(id, "property_test maxLength must be a whole number ≥ 0.", true);
+      }
+      body.maxLength = args.maxLength;
+    }
+    if (args.eventTypes !== undefined) {
+      if (
+        !Array.isArray(args.eventTypes) ||
+        args.eventTypes.some((item) => typeof item !== "string")
+      ) {
+        return toolText(id, "property_test eventTypes must be an array of strings.", true);
+      }
+      body.eventTypes = args.eventTypes as string[];
+    }
+    if (args.seed !== undefined) {
+      if (typeof args.seed !== "number" || !Number.isInteger(args.seed)) {
+        return toolText(id, "property_test seed must be a whole number.", true);
+      }
+      body.seed = args.seed;
+    }
+    return fromResult(id, await deps.propertyTest(body));
   }
   return toolText(id, `Unknown tool ${String(name)}`, true);
 }

@@ -1,3 +1,7 @@
+import {
+  runPathsAgainstSession,
+  runPropertyAgainstSession,
+} from "../test-model/session-run.ts";
 import { handleMcp, type McpDeps, type ToolResult } from "./handle.ts";
 import { encodeFrame, takeFrames } from "./protocol.ts";
 
@@ -44,6 +48,8 @@ async function get(path: string, query: Record<string, string> = {}): Promise<To
   }
 }
 
+const fetchSession = () => get("/api/session");
+
 const deps: McpDeps = {
   registerMachine: (body) => post("/api/register_machine", body),
   createActor: (body) => post("/api/create_actor", body),
@@ -67,6 +73,8 @@ const deps: McpDeps = {
     }
     return { ok: true, body: { events: result.body.events } };
   },
+  testPaths: (args) => runPathsAgainstSession(fetchSession, args),
+  propertyTest: (args) => runPropertyAgainstSession(fetchSession, args),
 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {

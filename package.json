@@ -8,6 +8,7 @@
     "cli": "bun src/cli/main.ts",
     "demo:floor": "bun src/demo/floor.ts",
     "demo:cli": "bun src/demo/cli.ts",
+    "demo:test-model": "bun src/demo/test-model.ts",
     "mcp": "bun src/mcp/server.ts",
     "test": "bun test",
     "typecheck": "bun check src index.ts"
@@ -21,6 +22,7 @@
     "typescript": "^7"
   },
   "dependencies": {
+    "fast-check": "^4.11.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "xstate": "^5.33.5"

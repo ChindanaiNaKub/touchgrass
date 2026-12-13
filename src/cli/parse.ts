@@ -15,6 +15,20 @@ export type CliCommand =
       readonly limit?: number;
       readonly actorId?: string;
     }
+  | {
+      readonly name: "test-paths";
+      readonly machineId: string;
+      readonly sutModule: string;
+      readonly kind?: "shortest" | "simple";
+    }
+  | {
+      readonly name: "property-test";
+      readonly machineId: string;
+      readonly sutModule: string;
+      readonly numberOfRuns?: number;
+      readonly maxLength?: number;
+      readonly seed?: number;
+    }
   | { readonly name: "help" };
 
 export type ParseFailure = {
@@ -35,18 +49,21 @@ Usage:
   bun run cli <command> [options]
 
 Commands:
-  register  --id <id> --config <json|@file|->
-  create    --machine <id> [--id <actorId>] [--input <json|@file|->]
-  send      --actor <id> --event <json|@file|->
-  snapshot  --actor <id>
+  register       --id <id> --config <json|@file|->
+  create         --machine <id> [--id <actorId>] [--input <json|@file|->]
+  send           --actor <id> --event <json|@file|->
+  snapshot       --actor <id>
   list
-  inspect   [--since <n>] [--limit <n>] [--actor <id>]
+  inspect        [--since <n>] [--limit <n>] [--actor <id>]
+  test-paths     --machine <id> --sut <path> [--kind shortest|simple]
+  property-test  --machine <id> --sut <path> [--runs <n>] [--max-length <n>] [--seed <n>]
   help
 
 Env:
   TOUCHGRASS_URL  session base URL (default http://127.0.0.1:8787)
 
-JSON values accept a literal, @path to a file, or - for stdin.`;
+JSON values accept a literal, @path to a file, or - for stdin.
+SUT modules export create() → { send(event), read() }.`;
 
 function isFlag(token: string): boolean {
   return token.startsWith("--");
@@ -202,6 +219,74 @@ export async function parseArgs(argv: string[]): Promise<ParseResult> {
           ...(sinceRaw !== undefined ? { since: parseWhole(sinceRaw, "--since") } : {}),
           ...(limitRaw !== undefined ? { limit: parseWhole(limitRaw, "--limit") } : {}),
           ...(actorId !== undefined ? { actorId } : {}),
+        },
+      };
+    }
+
+    if (command === "test-paths") {
+      const machineId = flags.get("machine");
+      const sutModule = flags.get("sut");
+      if (!machineId || machineId.trim().length === 0) {
+        return { ok: false, error: "test-paths needs --machine" };
+      }
+      if (!sutModule || sutModule.trim().length === 0) {
+        return { ok: false, error: "test-paths needs --sut" };
+      }
+      const unknown = [...flags.keys()].filter(
+        (key) => key !== "machine" && key !== "sut" && key !== "kind",
+      );
+      if (unknown.length > 0) return { ok: false, error: `Unknown flag --${unknown[0]}` };
+      const kindRaw = flags.get("kind");
+      let kind: "shortest" | "simple" | undefined;
+      if (kindRaw !== undefined) {
+        if (kindRaw !== "shortest" && kindRaw !== "simple") {
+          return { ok: false, error: "--kind must be shortest or simple" };
+        }
+        kind = kindRaw;
+      }
+      return {
+        ok: true,
+        command: {
+          name: "test-paths",
+          machineId,
+          sutModule,
+          ...(kind !== undefined ? { kind } : {}),
+        },
+      };
+    }
+
+    if (command === "property-test") {
+      const machineId = flags.get("machine");
+      const sutModule = flags.get("sut");
+      if (!machineId || machineId.trim().length === 0) {
+        return { ok: false, error: "property-test needs --machine" };
+      }
+      if (!sutModule || sutModule.trim().length === 0) {
+        return { ok: false, error: "property-test needs --sut" };
+      }
+      const unknown = [...flags.keys()].filter(
+        (key) =>
+          key !== "machine" &&
+          key !== "sut" &&
+          key !== "runs" &&
+          key !== "max-length" &&
+          key !== "seed",
+      );
+      if (unknown.length > 0) return { ok: false, error: `Unknown flag --${unknown[0]}` };
+      const runsRaw = flags.get("runs");
+      const maxLengthRaw = flags.get("max-length");
+      const seedRaw = flags.get("seed");
+      return {
+        ok: true,
+        command: {
+          name: "property-test",
+          machineId,
+          sutModule,
+          ...(runsRaw !== undefined ? { numberOfRuns: parseWhole(runsRaw, "--runs") } : {}),
+          ...(maxLengthRaw !== undefined
+            ? { maxLength: parseWhole(maxLengthRaw, "--max-length") }
+            : {}),
+          ...(seedRaw !== undefined ? { seed: parseWhole(seedRaw, "--seed") } : {}),
         },
       };
     }

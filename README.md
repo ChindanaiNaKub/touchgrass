@@ -35,8 +35,9 @@ typed `SessionError` value. Nothing in the domain throws on input.
 bun run dev         # floor + session on http://127.0.0.1:8787
 bun run mcp         # stdio MCP client against TOUCHGRASS_URL (default 8787)
 bun run cli -- help # same session verbs from the shell
-bun run demo:floor  # drive a light over HTTP and check the floor projection
-bun run demo:cli    # drive a light through the CLI against a running session
+bun run demo:floor       # drive a light over HTTP and check the floor projection
+bun run demo:cli         # drive a light through the CLI against a running session
+bun run demo:test-model  # path + property tests against the toggle SUT (no server)
 bun test
 bun run typecheck
 ```
@@ -62,6 +63,8 @@ Same verbs as MCP, without an MCP client. Point `TOUCHGRASS_URL` at a running
 | `snapshot --actor <id>` | current snapshot |
 | `list` | every live actor |
 | `inspect [--since <n>] [--limit <n>] [--actor <id>]` | inspect trail |
+| `test-paths --machine <id> --sut <path> [--kind shortest\|simple]` | model-based path coverage |
+| `property-test --machine <id> --sut <path> [--runs <n>]` | fast-check property test |
 
 ```sh
 bun run cli -- register --id light --config '{"initial":"red","states":{"red":{"on":{"NEXT":"green"}},"green":{}}}'
@@ -69,6 +72,22 @@ bun run cli -- create --machine light --id lamp
 bun run cli -- send --actor lamp --event '{"type":"NEXT"}'
 bun run cli -- snapshot --actor lamp
 ```
+
+## Open-tier property / path tests
+
+Agents compare a registered machine (the oracle) to a local SUT module that exports
+`create()` returning `{ send(event), read() }`. Path tests walk `xstate/graph` shortest
+or simple paths. Property tests sample random sequences with `fast-check` and shrink
+failures to a minimal counterexample.
+
+```sh
+bun run cli -- register --id toggle --config '{"initial":"off","states":{"off":{"on":{"TOGGLE":"on"}},"on":{"on":{"TOGGLE":"off"}}}}'
+bun run cli -- test-paths --machine toggle --sut src/test-model/examples/toggle.ts
+bun run cli -- property-test --machine toggle --sut src/test-model/examples/toggle.ts --runs 50
+```
+
+On xstate 5 this uses `xstate/graph` + `fast-check` (not `@xstate/test@beta`, which needs
+xstate 6). Example good/bad SUTs live under `src/test-model/examples/`.
 
 ## Connect MCP
 
@@ -85,6 +104,8 @@ Tools:
 | `get_snapshot` | `{ actorId }` → current snapshot |
 | `list_actors` | every live actor |
 | `get_inspect_events` | `{ since?, limit?, actorId? }` → inspect trail |
+| `test_paths` | `{ machineId, sutModule, kind? }` → path coverage or counterexample |
+| `property_test` | `{ machineId, sutModule, numberOfRuns?, … }` → coverage or shrunk counterexample |
 
 Example MCP config:
 
@@ -101,4 +122,4 @@ Example MCP config:
 }
 ```
 
-Later: property tests (PR-5), Convex persistence (PR-6).
+Later: Convex persistence (PR-6).

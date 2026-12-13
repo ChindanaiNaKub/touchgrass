@@ -18,6 +18,8 @@ function deps(overrides: Partial<McpDeps> = {}): McpDeps {
     getSnapshot: async () => ok({ snapshot: { value: "red" } }),
     listActors: async () => ok({ actors: [] }),
     getInspectEvents: async () => ok({ events: [] }),
+    testPaths: async () => ok({ coverage: { paths: 1, states: [], transitions: [] } }),
+    propertyTest: async () => ok({ coverage: { paths: 0, states: [], transitions: [], runs: 1 } }),
     ...overrides,
   };
 }
@@ -37,6 +39,8 @@ test("frames round-trip and tools/list names the session tools", async () => {
     "get_snapshot",
     "list_actors",
     "get_inspect_events",
+    "test_paths",
+    "property_test",
   ]) {
     expect(names).toContain(tool);
   }
@@ -177,6 +181,78 @@ test("session errors surface as tool isError", async () => {
   );
   expect(JSON.stringify(stuck)).toContain('"isError":true');
   expect(JSON.stringify(stuck)).toContain("actor_missing");
+});
+
+test("test_paths and property_test wire through", async () => {
+  const calls: string[] = [];
+  const wired = deps({
+    testPaths: async (args) => {
+      calls.push(`paths:${JSON.stringify(args)}`);
+      return ok({ coverage: { paths: 2, states: ['"off"'], transitions: [] } });
+    },
+    propertyTest: async (args) => {
+      calls.push(`prop:${JSON.stringify(args)}`);
+      return ok({ coverage: { paths: 0, states: ['"off"'], transitions: [], runs: 10 } });
+    },
+  });
+
+  const paths = await handleMcp(
+    {
+      jsonrpc: "2.0",
+      id: 12,
+      method: "tools/call",
+      params: {
+        name: "test_paths",
+        arguments: {
+          machineId: "toggle",
+          sutModule: "./sut.ts",
+          kind: "simple",
+        },
+      },
+    },
+    wired,
+  );
+  const pathBody = paths as { result: { content: Array<{ text: string }>; isError: boolean } };
+  expect(pathBody.result.isError).toBe(false);
+  expect(pathBody.result.content[0]?.text).toContain('"paths": 2');
+
+  const prop = await handleMcp(
+    {
+      jsonrpc: "2.0",
+      id: 13,
+      method: "tools/call",
+      params: {
+        name: "property_test",
+        arguments: {
+          machineId: "toggle",
+          sutModule: "./sut.ts",
+          numberOfRuns: 10,
+          maxLength: 5,
+          seed: 1,
+        },
+      },
+    },
+    wired,
+  );
+  const propBody = prop as { result: { content: Array<{ text: string }>; isError: boolean } };
+  expect(propBody.result.isError).toBe(false);
+  expect(propBody.result.content[0]?.text).toContain('"runs": 10');
+
+  expect(calls).toEqual([
+    'paths:{"machineId":"toggle","sutModule":"./sut.ts","kind":"simple"}',
+    'prop:{"machineId":"toggle","sutModule":"./sut.ts","numberOfRuns":10,"maxLength":5,"seed":1}',
+  ]);
+
+  const bad = await handleMcp(
+    {
+      jsonrpc: "2.0",
+      id: 14,
+      method: "tools/call",
+      params: { name: "test_paths", arguments: { machineId: "toggle" } },
+    },
+    wired,
+  );
+  expect(JSON.stringify(bad)).toContain('"isError":true');
 });
 
 test("unknown tool and bad inspect args are rejected locally", async () => {
