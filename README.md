@@ -32,14 +32,18 @@ typed `SessionError` value. Nothing in the domain throws on input.
 ## Run
 
 ```sh
-bun run dev      # session server on http://127.0.0.1:8787
-bun run mcp      # stdio MCP client against TOUCHGRASS_URL (default 8787)
+bun run dev         # floor + session on http://127.0.0.1:8787
+bun run mcp         # stdio MCP client against TOUCHGRASS_URL (default 8787)
+bun run demo:floor  # drive a light over HTTP and check the floor projection
 bun test
 bun run typecheck
 ```
 
-The server exposes `GET /api/session`, `GET /api/snapshot`, and `POST` for
-`/api/register_machine`, `/api/create_actor`, and `/api/send`. `GET /` lists the routes.
+Open http://127.0.0.1:8787 for the live floor. The page draws the active machine graph,
+highlights the current state, and streams the inspect trail over `/live`.
+
+The server also exposes `GET /api/session`, `GET /api/snapshot`, and `POST` for
+`/api/register_machine`, `/api/create_actor`, and `/api/send`.
 
 ## Connect MCP
 
@@ -72,4 +76,4 @@ Example MCP config:
 }
 ```
 
-Later: live floor (PR-3), CLI (PR-4), property tests (PR-5), Convex persistence (PR-6).
+Later: CLI (PR-4), property tests (PR-5), Convex persistence (PR-6).

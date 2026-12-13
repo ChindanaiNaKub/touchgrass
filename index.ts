@@ -1,4 +1,7 @@
+import type { ServerWebSocket } from "bun";
+import index from "./index.html";
 import {
+  actorId,
   createActor,
   emptySession,
   getInspectEvents,
@@ -11,23 +14,14 @@ import {
   parseSendInput,
   registerMachine,
   send,
-  actorId,
   type Session,
 } from "./src/domain/index.ts";
 
 const port = Number(process.env.PORT ?? 8787);
 
-/** One session for the process. PR-3 adds a watcher feed. */
+/** One session for the process. Floor clients subscribe over `/live`. */
 let session: Session = emptySession();
-
-const usage = [
-  "TouchGrass session.",
-  "GET  /api/session?since=&limit=&actorId=",
-  "GET  /api/snapshot?actorId=",
-  "POST /api/register_machine { id, config }",
-  "POST /api/create_actor     { machineId, id?, input? }",
-  "POST /api/send             { actorId, event }",
-].join("\n");
+const sockets = new Set<ServerWebSocket<unknown>>();
 
 function failed(error: unknown): Response {
   return Response.json({ error }, { status: 400 });
@@ -55,12 +49,24 @@ function inspectParams(url: URL): Record<string, unknown> {
   return out;
 }
 
+function wireSession() {
+  return {
+    machines: listMachines(session),
+    actors: listActors(session),
+    events: getInspectEvents(session),
+  };
+}
+
+function publish(next: Session): void {
+  session = next;
+  const payload = JSON.stringify(wireSession());
+  for (const socket of sockets) socket.send(payload);
+}
+
 Bun.serve({
   port,
   routes: {
-    "/": {
-      GET: () => new Response(usage, { headers: { "content-type": "text/plain; charset=utf-8" } }),
-    },
+    "/": index,
     "/api/session": {
       GET: (req) => {
         const query = parseInspectQuery(inspectParams(new URL(req.url)));
@@ -89,7 +95,7 @@ Bun.serve({
         if (!input.ok) return failed(input.error);
         const result = registerMachine(session, input.value);
         if (!result.ok) return failed(result.error);
-        session = result.value.session;
+        publish(result.value.session);
         return Response.json({ machine: result.value.machine });
       },
     },
@@ -99,7 +105,7 @@ Bun.serve({
         if (!input.ok) return failed(input.error);
         const result = createActor(session, input.value);
         if (!result.ok) return failed(result.error);
-        session = result.value.session;
+        publish(result.value.session);
         return Response.json({ actor: result.value.actor });
       },
     },
@@ -109,11 +115,31 @@ Bun.serve({
         if (!input.ok) return failed(input.error);
         const result = send(session, input.value.actorId, input.value.event);
         if (!result.ok) return failed(result.error);
-        session = result.value.session;
+        publish(result.value.session);
         return Response.json({ snapshot: result.value.snapshot });
       },
     },
+    "/live": {
+      GET(req, server) {
+        if (server.upgrade(req)) return undefined;
+        return new Response("Expected a websocket.", { status: 400 });
+      },
+    },
+  },
+  websocket: {
+    open(socket) {
+      sockets.add(socket);
+      socket.send(JSON.stringify(wireSession()));
+    },
+    message() {},
+    close(socket) {
+      sockets.delete(socket);
+    },
+  },
+  development: {
+    hmr: true,
+    console: true,
   },
 });
 
-console.log(`TouchGrass session on http://127.0.0.1:${port}`);
+console.log(`TouchGrass floor on http://127.0.0.1:${port}`);

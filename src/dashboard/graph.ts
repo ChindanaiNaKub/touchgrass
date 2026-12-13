@@ -1,0 +1,271 @@
+import { edgesOf, type MachineConfig, type MachineEdge } from "../domain/machine.ts";
+import type { InspectEvent, LiveActor, MachineSummary } from "../domain/session.ts";
+import type { SnapshotView } from "../domain/snapshot.ts";
+
+export type GraphNode = {
+  readonly id: string;
+  readonly x: number;
+  readonly y: number;
+  readonly label: string;
+  readonly kind: "state" | "anchor";
+};
+
+export type TracedEdge = {
+  readonly key: string;
+  readonly from: string;
+  readonly event: string;
+  readonly to: string;
+  readonly label: string;
+  readonly d: string;
+  readonly text: { readonly x: number; readonly y: number };
+};
+
+export type FloorGraph = {
+  readonly viewBox: string;
+  readonly box: { readonly w: number; readonly h: number };
+  readonly nodes: readonly GraphNode[];
+  readonly edges: readonly TracedEdge[];
+  readonly initial: string | null;
+};
+
+export type TrailLine = {
+  readonly seq: number;
+  readonly at: number;
+  readonly kind: InspectEvent["kind"];
+  readonly text: string;
+  readonly actorId: string;
+};
+
+export type FloorProjection = {
+  readonly actor: LiveActor | null;
+  readonly machine: MachineSummary | null;
+  /** Leaf state id used for the DOM highlight (`data-active-state`). */
+  readonly activeState: string | null;
+  readonly active: ReadonlySet<string>;
+  readonly graph: FloorGraph | null;
+  readonly trail: readonly TrailLine[];
+};
+
+const BOX = { w: 128, h: 48 } as const;
+const COL_GAP = 196;
+const ROW_GAP = 108;
+const PAD_X = 96;
+const PAD_Y = 88;
+
+/** Pure graph layout from a machine config. Flat machines only for PR-3. */
+export function layoutGraph(config: MachineConfig): FloorGraph {
+  const states = Object.keys(config.states ?? {});
+  const initial = typeof config.initial === "string" ? config.initial : (states[0] ?? null);
+  const edges = edgesOf({ config });
+  const layers = layerStates(states, edges, initial);
+  const hasStar = edges.some((edge) => edge.from === "*");
+  const nodes: GraphNode[] = [];
+
+  const tallestColumn = Math.max(1, ...layers.map((column) => column.length));
+  for (let col = 0; col < layers.length; col += 1) {
+    const column = layers[col] ?? [];
+    const offsetY = ((tallestColumn - column.length) * ROW_GAP) / 2;
+    for (let row = 0; row < column.length; row += 1) {
+      const id = column[row];
+      if (!id) continue;
+      nodes.push({
+        id,
+        x: PAD_X + col * COL_GAP,
+        y: PAD_Y + offsetY + row * ROW_GAP,
+        label: id,
+        kind: "state",
+      });
+    }
+  }
+
+  let anchor: GraphNode | null = null;
+  if (hasStar) {
+    anchor = {
+      id: "*",
+      x: PAD_X - 64,
+      y: PAD_Y + Math.max(0, ((layers[0]?.length ?? 1) - 1) * ROW_GAP) + 72,
+      label: "any",
+      kind: "anchor",
+    };
+    nodes.push(anchor);
+  }
+
+  const width = Math.max(PAD_X * 2 + Math.max(layers.length - 1, 0) * COL_GAP, 420);
+  const height = PAD_Y * 2 + Math.max(0, tallestColumn - 1) * ROW_GAP + (hasStar ? 96 : 0);
+
+  return {
+    viewBox: `0 0 ${width} ${height}`,
+    box: BOX,
+    nodes,
+    edges: edges.map((edge) => traceEdge({ nodes, box: BOX }, edge)),
+    initial,
+  };
+}
+
+export function activeSet(snapshot: SnapshotView | null | undefined): Set<string> {
+  const out = new Set<string>();
+  if (!snapshot) return out;
+  for (const path of snapshot.active) {
+    for (const part of path.split(".")) out.add(part);
+    out.add(path);
+  }
+  return out;
+}
+
+/** Prefer the deepest active leaf for the floor highlight attribute. */
+export function activeStateId(snapshot: SnapshotView | null | undefined): string | null {
+  if (!snapshot || snapshot.active.length === 0) return null;
+  let best = snapshot.active[0] ?? null;
+  for (const path of snapshot.active) {
+    if (!best || path.split(".").length >= best.split(".").length) best = path;
+  }
+  if (!best) return null;
+  const leaf = best.split(".").at(-1);
+  return leaf ?? best;
+}
+
+export function trailOf(events: readonly InspectEvent[], limit = 24): TrailLine[] {
+  const lines: TrailLine[] = [];
+  for (const event of events) {
+    lines.push({
+      seq: event.seq,
+      at: event.at,
+      kind: event.kind,
+      actorId: event.actorId,
+      text: lineText(event),
+    });
+  }
+  return lines.length > limit ? lines.slice(-limit) : lines;
+}
+
+export function projectFloor(
+  machines: readonly MachineSummary[],
+  actors: readonly LiveActor[],
+  events: readonly InspectEvent[],
+  actorId?: string,
+): FloorProjection {
+  const actor =
+    (actorId ? actors.find((entry) => entry.id === actorId) : undefined) ??
+    actors[0] ??
+    null;
+  const machine = actor ? (machines.find((entry) => entry.id === actor.machineId) ?? null) : null;
+  const snapshot = actor?.snapshot ?? null;
+  const active = activeSet(snapshot);
+  return {
+    actor,
+    machine,
+    activeState: activeStateId(snapshot),
+    active,
+    graph: machine ? layoutGraph(machine.config) : null,
+    trail: trailOf(events.filter((event) => !actor || event.actorId === actor.id)),
+  };
+}
+
+function lineText(event: InspectEvent): string {
+  if (event.kind === "actor") {
+    return `actor ${event.actorId} · ${formatValue(event.snapshot.value)}`;
+  }
+  if (event.kind === "event") {
+    return `${event.event.type}`;
+  }
+  return `→ ${formatValue(event.snapshot.value)} (${event.snapshot.status})`;
+}
+
+function formatValue(value: unknown): string {
+  if (typeof value === "string") return value;
+  try {
+    return JSON.stringify(value);
+  } catch {
+    return String(value);
+  }
+}
+
+function layerStates(
+  states: readonly string[],
+  edges: readonly MachineEdge[],
+  initial: string | null,
+): string[][] {
+  if (states.length === 0) return [];
+  const remaining = new Set(states);
+  const layers: string[][] = [];
+  let frontier: string[] = [];
+  if (initial && remaining.has(initial)) {
+    frontier = [initial];
+    remaining.delete(initial);
+  } else {
+    const first = states[0];
+    if (first) {
+      frontier = [first];
+      remaining.delete(first);
+    }
+  }
+
+  while (frontier.length > 0) {
+    layers.push(frontier);
+    const next: string[] = [];
+    for (const from of frontier) {
+      for (const edge of edges) {
+        if (edge.from !== from) continue;
+        if (!remaining.has(edge.to)) continue;
+        remaining.delete(edge.to);
+        next.push(edge.to);
+      }
+    }
+    frontier = next;
+  }
+
+  if (remaining.size > 0) layers.push([...remaining]);
+  return layers;
+}
+
+type Side = "top" | "right" | "bottom" | "left";
+
+function traceEdge(
+  graph: { nodes: readonly GraphNode[]; box: { w: number; h: number } },
+  edge: MachineEdge,
+): TracedEdge {
+  const from = nodeById(graph.nodes, edge.from);
+  const to = nodeById(graph.nodes, edge.to);
+  const leave: Side = from.x <= to.x ? "right" : "left";
+  const enter: Side = from.x <= to.x ? "left" : "right";
+  const lift = from.y === to.y ? -36 : from.y < to.y ? 28 : -28;
+  const start = place(from, leave, graph.box);
+  const end = place(to, enter, graph.box);
+  const control = {
+    x: (start.x + end.x) / 2 + (Math.abs(end.x - start.x) < 8 ? lift : 0),
+    y: (start.y + end.y) / 2 + (Math.abs(end.x - start.x) >= 8 ? lift : 0),
+  };
+  const peak = {
+    x: 0.25 * start.x + 0.5 * control.x + 0.25 * end.x,
+    y: 0.25 * start.y + 0.5 * control.y + 0.25 * end.y,
+  };
+  const round = (value: number) => Math.round(value * 10) / 10;
+  return {
+    key: `${edge.from}->${edge.to}:${edge.event}`,
+    from: edge.from,
+    event: edge.event,
+    to: edge.to,
+    label: edge.event,
+    d: `M ${round(start.x)} ${round(start.y)} Q ${round(control.x)} ${round(control.y)} ${round(end.x)} ${round(end.y)}`,
+    text: { x: round(peak.x), y: round(peak.y - 10) },
+  };
+}
+
+function nodeById(nodes: readonly GraphNode[], id: string): GraphNode {
+  const found = nodes.find((node) => node.id === id);
+  if (!found) throw new Error(`missing graph node ${id}`);
+  return found;
+}
+
+function place(
+  node: GraphNode,
+  side: Side,
+  box: { w: number; h: number },
+): { x: number; y: number } {
+  const w = box.w / 2;
+  const h = box.h / 2;
+  if (side === "top") return { x: node.x, y: node.y - h };
+  if (side === "bottom") return { x: node.x, y: node.y + h };
+  if (side === "left") return { x: node.x - w, y: node.y };
+  return { x: node.x + w, y: node.y };
+}
