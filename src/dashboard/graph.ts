@@ -36,6 +36,13 @@ export type TrailLine = {
   readonly actorId: string;
 };
 
+export type TestRunEvent = Extract<InspectEvent, { kind: "test_run" }>;
+
+export type CounterexampleHighlight = {
+  readonly states: ReadonlySet<string>;
+  readonly edges: ReadonlySet<string>;
+};
+
 export type FloorProjection = {
   readonly actor: LiveActor | null;
   readonly machine: MachineSummary | null;
@@ -44,6 +51,10 @@ export type FloorProjection = {
   readonly active: ReadonlySet<string>;
   readonly graph: FloorGraph | null;
   readonly trail: readonly TrailLine[];
+  readonly runs: readonly TestRunEvent[];
+  readonly selectedRun: TestRunEvent | null;
+  readonly cexStates: ReadonlySet<string>;
+  readonly cexEdges: ReadonlySet<string>;
 };
 
 const BOX = { w: 128, h: 48 } as const;
@@ -139,19 +150,70 @@ export function trailOf(events: readonly InspectEvent[], limit = 24): TrailLine[
   return lines.length > limit ? lines.slice(-limit) : lines;
 }
 
+export function testRunsOf(events: readonly InspectEvent[], limit = 20): TestRunEvent[] {
+  const runs: TestRunEvent[] = [];
+  for (const event of events) {
+    if (event.kind === "test_run") runs.push(event);
+  }
+  runs.reverse();
+  return runs.length > limit ? runs.slice(0, limit) : runs;
+}
+
+export function defaultTestRun(runs: readonly TestRunEvent[]): TestRunEvent | null {
+  return runs.find((run) => !run.result.ok) ?? runs[0] ?? null;
+}
+
+export function counterexampleHighlight(
+  run: TestRunEvent | null | undefined,
+  config: MachineConfig | null | undefined,
+): CounterexampleHighlight {
+  const states = new Set<string>();
+  const edges = new Set<string>();
+  if (!run || !config || run.result.ok || run.result.error.code !== "counterexample") {
+    return { states, edges };
+  }
+  const stateNames = Object.keys(config.states ?? {});
+  const initial = typeof config.initial === "string" ? config.initial : (stateNames[0] ?? null);
+  if (!initial) return { states, edges };
+  const allEdges = edgesOf({ config });
+  let current = initial;
+  addState(states, current);
+  for (const event of run.result.error.events) {
+    const edge =
+      allEdges.find((entry) => entry.from === current && entry.event === event.type) ??
+      allEdges.find((entry) => entry.from === "*" && entry.event === event.type);
+    if (!edge) break;
+    edges.add(`${edge.from}->${edge.to}:${edge.event}`);
+    if (edge.from !== "*") addState(states, edge.from);
+    addState(states, edge.to);
+    current = edge.to;
+  }
+  return { states, edges };
+}
+
 export function projectFloor(
   machines: readonly MachineSummary[],
   actors: readonly LiveActor[],
   events: readonly InspectEvent[],
   actorId?: string,
+  runId?: string,
 ): FloorProjection {
   const actor =
     (actorId ? actors.find((entry) => entry.id === actorId) : undefined) ??
     actors[0] ??
     null;
-  const machine = actor ? (machines.find((entry) => entry.id === actor.machineId) ?? null) : null;
+  const runs = testRunsOf(events);
+  const selectedRun =
+    (runId ? runs.find((run) => run.id === runId) : undefined) ?? defaultTestRun(runs);
+  const runMachine = selectedRun
+    ? (machines.find((entry) => entry.id === selectedRun.machineId) ?? null)
+    : null;
+  const machine =
+    runMachine ??
+    (actor ? (machines.find((entry) => entry.id === actor.machineId) ?? null) : null);
   const snapshot = actor?.snapshot ?? null;
   const active = activeSet(snapshot);
+  const cex = counterexampleHighlight(selectedRun, runMachine?.config);
   return {
     actor,
     machine,
@@ -161,7 +223,16 @@ export function projectFloor(
     trail: trailOf(
       events.filter((event) => !actor || ("actorId" in event && event.actorId === actor.id)),
     ),
+    runs,
+    selectedRun,
+    cexStates: cex.states,
+    cexEdges: cex.edges,
   };
+}
+
+function addState(states: Set<string>, id: string): void {
+  states.add(id);
+  for (const part of id.split(".")) states.add(part);
 }
 
 function lineText(event: InspectEvent): string {

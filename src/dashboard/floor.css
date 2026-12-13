@@ -103,7 +103,13 @@ body {
   stroke: var(--moss);
 }
 
-.state.initial:not(.active) {
+.state.cex {
+  fill: #fdeadd;
+  stroke: var(--danger);
+  stroke-width: 2.5;
+}
+
+.state.initial:not(.active):not(.cex) {
   stroke: var(--water);
 }
 
@@ -130,11 +136,80 @@ body {
   opacity: 0.75;
 }
 
+.edge.cex {
+  stroke: var(--danger);
+  stroke-width: 3;
+  opacity: 1;
+}
+
 .edge-label {
   fill: var(--sod);
   font-family: "IBM Plex Mono", ui-monospace, monospace;
   font-size: 11px;
   text-anchor: middle;
+}
+
+.edge-label.cex {
+  fill: var(--danger);
+  font-weight: 700;
+}
+
+.runs {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.run {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  gap: 10px;
+  align-items: baseline;
+  width: 100%;
+  padding: 10px 12px;
+  background: color-mix(in srgb, var(--bench) 88%, white);
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--moss);
+  border-radius: 0 10px 10px 0;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.run-fail {
+  border-left-color: var(--danger);
+}
+
+.run[aria-pressed="true"] {
+  border-color: var(--water);
+  box-shadow: 0 0 0 1px var(--water);
+}
+
+.run-tool,
+.run-machine,
+.run-result {
+  font-family: "IBM Plex Mono", ui-monospace, monospace;
+  font-size: 13px;
+}
+
+.run-result {
+  font-weight: 700;
+}
+
+.run-fail .run-result {
+  color: var(--danger);
+}
+
+.run-detail {
+  margin: 10px 0 0;
+  padding: 10px 12px;
+  background: #fdeadd;
+  border-radius: 10px;
+  font-family: "IBM Plex Mono", ui-monospace, monospace;
+  font-size: 13px;
 }
 
 .trail {
@@ -205,6 +280,21 @@ body {
 @media (min-width: 900px) {
   .floor {
     grid-template-columns: minmax(0, 1.4fr) minmax(240px, 0.8fr);
+    grid-template-areas:
+      "machine runs"
+      "machine trail";
     align-items: start;
+  }
+
+  .panel-machine {
+    grid-area: machine;
+  }
+
+  .panel-runs {
+    grid-area: runs;
+  }
+
+  .panel-trail {
+    grid-area: trail;
   }
 }
