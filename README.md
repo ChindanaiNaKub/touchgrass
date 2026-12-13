@@ -4,6 +4,15 @@ A local Stately-style session for coding agents. An agent registers an XState ma
 starts actors, sends events and reads snapshots. The session is a plain value, so HTTP,
 MCP, CLI and the floor all read and write through the same domain.
 
+## Quick start
+
+```sh
+bun install
+bun run dev
+```
+
+Open http://127.0.0.1:8787 for the live floor. No account, no `.env` required.
+
 ## Session API
 
 ```ts
@@ -31,6 +40,8 @@ typed `SessionError` value. Nothing in the domain throws on input.
 
 ## Run
 
+<!-- scripts from package.json -->
+
 ```sh
 bun run dev         # floor + session on http://127.0.0.1:8787
 bun run mcp         # stdio MCP client against TOUCHGRASS_URL (default 8787)
@@ -38,7 +49,7 @@ bun run cli -- help # same session verbs from the shell
 bun run demo:floor       # drive a light over HTTP and check the floor projection
 bun run demo:cli         # drive a light through the CLI against a running session
 bun run demo:test-model  # path + property tests against the toggle SUT (no server)
-bun run demo:convex      # push/pull a session when CONVEX_URL is set
+bun run demo:persist     # push/pull a session to a temp file and time hydrate
 bun test
 bun run typecheck
 ```
@@ -123,14 +134,15 @@ Example MCP config:
 }
 ```
 
-## Convex persistence (optional)
+## Local persistence
 
-When `CONVEX_URL` is set (Bun loads `.env.local`), the process loads the last
-Session on boot and pushes after every mutating API call. Machines, actors, and
-the inspect trail survive a restart. With Convex down or unset, the in-process
-Session still works.
+<!-- persistence path from src/publish/local.ts -->
+
+After every mutating API call, the process writes the Session to
+`.data/session.json` (override with `TOUCHGRASS_DATA`). On boot it loads that
+file when present. Machines, actors, and the inspect trail survive a restart.
+Write failures log and leave the in-process Session running.
 
 ```sh
-bunx convex dev          # local backend; writes CONVEX_URL into .env.local
-bun run demo:convex      # push, pull, and time a 50-event hydrate
+bun run demo:persist   # push/pull via a temp file and time a 50-event hydrate
 ```

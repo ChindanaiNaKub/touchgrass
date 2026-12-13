@@ -1,17 +1,54 @@
-<!-- BEGIN:convex-agent-rules -->
+# TouchGrass — agent notes
 
-## This is NOT the Convex you know
+Local XState session for coding agents. No cloud account. Bun only.
 
-<!-- prettier-ignore -->
-This version of Convex may differ from your training data: APIs, conventions and
-recommended components may all have changed. Before writing any Convex code,
-read `node_modules/convex/docs/what-to-use-when.md` first, then the relevant
-guide in `node_modules/convex/docs/`. They match the installed version.
+## First run
 
-`node_modules/convex/docs/index.md` lists every page.
+```sh
+bun install
+bun run dev
+```
 
-`npx convex dev` adds this block back if it's removed, so commit it with your
-work.
+Floor: http://127.0.0.1:8787  
+Optional: `PORT`, `TOUCHGRASS_DATA` (default `.data/session.json`), `TOUCHGRASS_URL` for CLI/MCP (default `http://127.0.0.1:8787`).
 
-<!-- To turn this off, run npx convex ai-files disable. -->
-<!-- END:convex-agent-rules -->
+## MCP
+
+Keep `bun run dev` running. Point the client at:
+
+```json
+{
+  "mcpServers": {
+    "touchgrass": {
+      "command": "bun",
+      "args": ["run", "mcp"],
+      "cwd": "/path/to/touchgrass",
+      "env": { "TOUCHGRASS_URL": "http://127.0.0.1:8787" }
+    }
+  }
+}
+```
+
+Tools: `register_machine`, `create_actor`, `send`, `get_snapshot`, `list_actors`, `get_inspect_events`, `test_paths`, `property_test`.
+
+## CLI (same verbs)
+
+```sh
+bun run cli -- help
+bun run cli -- register --id light --config '{"initial":"red","states":{"red":{"on":{"NEXT":"green"}},"green":{}}}'
+bun run cli -- create --machine light --id lamp
+bun run cli -- send --actor lamp --event '{"type":"NEXT"}'
+bun run cli -- snapshot --actor lamp
+```
+
+## Persistence
+
+Mutating API calls write the session to `.data/session.json`. Restart reloads it. No Convex or other backend — do not reintroduce cloud deps for the session store.
+
+## Checks
+
+```sh
+bun test
+bun run typecheck
+bun run demo:persist
+```

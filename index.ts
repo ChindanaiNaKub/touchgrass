@@ -17,7 +17,7 @@ import {
   toWire,
   type Session,
 } from "./src/domain/index.ts";
-import { pullConvex, pushConvex } from "./src/publish/convex.ts";
+import { pullSession, pushSession, sessionPath } from "./src/publish/local.ts";
 
 const port = Number(process.env.PORT ?? 8787);
 
@@ -59,42 +59,15 @@ function publish(next: Session): void {
   session = next;
   const payload = JSON.stringify(wireSession());
   for (const socket of sockets) socket.send(payload);
-  void pushConvex(next);
-}
-
-async function convexUp(url: string): Promise<boolean> {
-  try {
-    const response = await fetch(url, { signal: AbortSignal.timeout(500) });
-    return response.status < 500;
-  } catch {
-    return false;
-  }
-}
-
-/** Start a local Convex backend when CONVEX_URL is set but quiet. Optional. */
-async function ensureConvex(): Promise<void> {
-  const url = process.env.CONVEX_URL;
-  if (!url) return;
-  if (await convexUp(url)) return;
-  Bun.spawn(["bunx", "convex", "dev", "--tail-logs", "disable"], {
-    stdin: "ignore",
-    stdout: "ignore",
-    stderr: "inherit",
-  });
-  for (let attempt = 0; attempt < 40; attempt += 1) {
-    if (await convexUp(url)) return;
-    await Bun.sleep(250);
-  }
-  console.error("Convex did not answer. The session still runs in this process.");
+  void pushSession(next);
 }
 
 async function boot(): Promise<void> {
-  await ensureConvex();
-  const loaded = await pullConvex();
+  const loaded = await pullSession();
   if (loaded) {
     session = loaded;
     console.log(
-      `Loaded session from Convex (${listMachines(session).length} machines, ${listActors(session).length} actors).`,
+      `Loaded session from ${sessionPath()} (${listMachines(session).length} machines, ${listActors(session).length} actors).`,
     );
   }
 }
