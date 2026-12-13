@@ -5,7 +5,9 @@
   "private": true,
   "scripts": {
     "dev": "bun --hot index.ts",
+    "cli": "bun src/cli/main.ts",
     "demo:floor": "bun src/demo/floor.ts",
+    "demo:cli": "bun src/demo/cli.ts",
     "mcp": "bun src/mcp/server.ts",
     "test": "bun test",
     "typecheck": "bun check src index.ts"
