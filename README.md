@@ -38,6 +38,7 @@ bun run cli -- help # same session verbs from the shell
 bun run demo:floor       # drive a light over HTTP and check the floor projection
 bun run demo:cli         # drive a light through the CLI against a running session
 bun run demo:test-model  # path + property tests against the toggle SUT (no server)
+bun run demo:convex      # push/pull a session when CONVEX_URL is set
 bun test
 bun run typecheck
 ```
@@ -122,4 +123,14 @@ Example MCP config:
 }
 ```
 
-Later: Convex persistence (PR-6).
+## Convex persistence (optional)
+
+When `CONVEX_URL` is set (Bun loads `.env.local`), the process loads the last
+Session on boot and pushes after every mutating API call. Machines, actors, and
+the inspect trail survive a restart. With Convex down or unset, the in-process
+Session still works.
+
+```sh
+bunx convex dev          # local backend; writes CONVEX_URL into .env.local
+bun run demo:convex      # push, pull, and time a 50-event hydrate
+```
