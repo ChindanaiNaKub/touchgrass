@@ -58,7 +58,8 @@ Open http://127.0.0.1:8787 for the live floor. The page draws the active machine
 highlights the current state, and streams the inspect trail over `/live`.
 
 The server also exposes `GET /api/session`, `GET /api/snapshot`, and `POST` for
-`/api/register_machine`, `/api/create_actor`, and `/api/send`.
+`/api/register_machine`, `/api/create_actor`, `/api/send`, and `/api/record_test_run`
+(the write-back MCP and CLI use after a local `test_paths` or `property_test` run).
 
 ## CLI
 

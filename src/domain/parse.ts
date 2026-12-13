@@ -327,6 +327,9 @@ function parseTestModelError(value: unknown, path: string): Result<TestModelErro
       }
       events.push({ ...entry, type });
     }
+    if (value.path !== undefined && typeof value.path !== "string") {
+      return fail(`${path}.path`, "expected a string");
+    }
     const error: TestModelError = {
       code: "counterexample",
       events,
@@ -334,9 +337,6 @@ function parseTestModelError(value: unknown, path: string): Result<TestModelErro
       actual: value.actual,
       ...(typeof value.path === "string" ? { path: value.path } : {}),
     };
-    if (value.path !== undefined && typeof value.path !== "string") {
-      return fail(`${path}.path`, "expected a string");
-    }
     return { ok: true, value: error };
   }
   if (value.code === "bad_input") {
