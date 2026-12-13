@@ -34,7 +34,9 @@ typed `SessionError` value. Nothing in the domain throws on input.
 ```sh
 bun run dev         # floor + session on http://127.0.0.1:8787
 bun run mcp         # stdio MCP client against TOUCHGRASS_URL (default 8787)
+bun run cli -- help # same session verbs from the shell
 bun run demo:floor  # drive a light over HTTP and check the floor projection
+bun run demo:cli    # drive a light through the CLI against a running session
 bun test
 bun run typecheck
 ```
@@ -44,6 +46,29 @@ highlights the current state, and streams the inspect trail over `/live`.
 
 The server also exposes `GET /api/session`, `GET /api/snapshot`, and `POST` for
 `/api/register_machine`, `/api/create_actor`, and `/api/send`.
+
+## CLI
+
+<!-- CLI commands from src/cli/parse.ts usage -->
+
+Same verbs as MCP, without an MCP client. Point `TOUCHGRASS_URL` at a running
+`bun run dev` session (default `http://127.0.0.1:8787`).
+
+| Command | Does |
+| --- | --- |
+| `register --id <id> --config <json\|@file\|->` | compile and store a machine |
+| `create --machine <id> [--id <actorId>] [--input <json>]` | start (or reuse) an actor |
+| `send --actor <id> --event <json\|@file\|->` | one transition |
+| `snapshot --actor <id>` | current snapshot |
+| `list` | every live actor |
+| `inspect [--since <n>] [--limit <n>] [--actor <id>]` | inspect trail |
+
+```sh
+bun run cli -- register --id light --config '{"initial":"red","states":{"red":{"on":{"NEXT":"green"}},"green":{}}}'
+bun run cli -- create --machine light --id lamp
+bun run cli -- send --actor lamp --event '{"type":"NEXT"}'
+bun run cli -- snapshot --actor lamp
+```
 
 ## Connect MCP
 
@@ -76,4 +101,4 @@ Example MCP config:
 }
 ```
 
-Later: CLI (PR-4), property tests (PR-5), Convex persistence (PR-6).
+Later: property tests (PR-5), Convex persistence (PR-6).
