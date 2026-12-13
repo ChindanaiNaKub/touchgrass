@@ -1,36 +1,44 @@
 # TouchGrass
 
-Paste a prompt. A staged swarm runs, Tear checks the risky claim, and the floor shows only what was verified.
+A local Stately-style session for coding agents. An agent registers an XState machine,
+starts actors, sends events and reads snapshots. The session is a plain value, so HTTP,
+MCP, CLI and the floor all read and write through the same domain.
 
-The coupon in `src/factory/cart.ts` is a demo specimen. A 100% discount leaves one cent so the verification terrace has a real failure to shrink.
+This PR ships the session core. MCP tools (PR-2), the live floor (PR-3), the CLI (PR-4),
+property tests (PR-5) and Convex persistence (PR-6) come later.
 
-## Run the floor
+## Session API
 
-1. Run `bun run dev`.
-2. Open http://127.0.0.1:8787.
-3. Choose **Start the swarm**.
-4. The terraces move from Scout to Tear. The checked bench shows a shrunk counterexample. The chip reads **Convex live** once the deployment catches up.
-
-`bun run dev` starts the local Convex deployment when `.env.local` has `CONVEX_URL` and nothing is listening yet.
-
-## Run the same swarm in a terminal
-
-```sh
-bun run demo
+```ts
+import {
+  emptySession,
+  registerMachine,
+  createActor,
+  send,
+  getSnapshot,
+} from "./src/domain/index.ts";
 ```
 
-The process prints each stage, then a shrunk counterexample and a replay token. It exits with status 1 when Tear does not find the planted bug.
+Every verb takes a `Session` and returns `{ session, <the thing you asked for> }` or a
+typed `SessionError` value. Nothing in the domain throws on input.
 
-## MCP
+- `registerMachine` compiles a config once. `after` and `invoke` are rejected: PR-1
+  actors are event-driven and keep no liveness between calls.
+- `createActor` is idempotent by actor id, so a retried tool call is safe.
+- `send` resumes the actor from its `SnapshotView`, applies one event, drops the ref.
+  An unhandled event is `event_not_handled`, not a silent no-op.
+- `getInspectEvents` pages the trail by `seq`. The last 500 events are kept.
+
+`src/domain/actors.ts` is the only module that calls XState's `createActor`, and
+`src/domain/parse.ts` is the only module that accepts `unknown`.
+
+## Run
 
 ```sh
-bun run mcp
-```
-
-The process speaks MCP on stdin. Tools are `start_swarm` and `swarm_status`. Results leave out unverified worker notes.
-
-## Tests
-
-```sh
+bun run dev      # session server on http://127.0.0.1:8787
 bun test
+bun run typecheck
 ```
+
+The server exposes `GET /api/session` and `POST /api/register_machine`, `/api/create_actor`
+and `/api/send`. `GET /` lists the routes.
