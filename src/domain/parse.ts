@@ -1,12 +1,16 @@
 import { actorId, machineId, type ActorId, type MachineId } from "./ids.ts";
 import type { MachineConfig } from "./machine.ts";
-import type { ActorEvent } from "./snapshot.ts";
+import type { ActorEvent, SnapshotView } from "./snapshot.ts";
 import type {
   CreateActorInput,
+  InspectEvent,
   InspectQuery,
+  LiveActor,
+  MachineSummary,
   ParseError,
   RegisterMachineInput,
   Result,
+  SessionWire,
 } from "./session.ts";
 
 /**
@@ -66,6 +70,140 @@ export function parseInspectQuery(value: unknown): Result<InspectQuery, ParseErr
     query.actorId = id.value;
   }
   return { ok: true, value: query };
+}
+
+/** Shape-check a persisted Session before fromWire recompiles machines. */
+export function parseSessionWire(value: unknown): Result<SessionWire, ParseError> {
+  if (!isRecord(value)) return fail("", "expected an object");
+  if (!Array.isArray(value.machines)) return fail("machines", "expected an array");
+  if (!Array.isArray(value.actors)) return fail("actors", "expected an array");
+  if (!Array.isArray(value.events)) return fail("events", "expected an array");
+
+  const machines: MachineSummary[] = [];
+  for (let i = 0; i < value.machines.length; i += 1) {
+    const row = value.machines[i];
+    if (!isRecord(row)) return fail(`machines[${i}]`, "expected an object");
+    const id = parseMachineId(row.id, `machines[${i}].id`);
+    if (!id.ok) return id;
+    if (!isRecord(row.config)) return fail(`machines[${i}].config`, "expected an object");
+    machines.push({ id: id.value, config: row.config as MachineConfig });
+  }
+
+  const actors: LiveActor[] = [];
+  for (let i = 0; i < value.actors.length; i += 1) {
+    const row = value.actors[i];
+    if (!isRecord(row)) return fail(`actors[${i}]`, "expected an object");
+    const id = parseActorId(row.id, `actors[${i}].id`);
+    if (!id.ok) return id;
+    const machine = parseMachineId(row.machineId, `actors[${i}].machineId`);
+    if (!machine.ok) return machine;
+    const snapshot = parseSnapshotView(row.snapshot, `actors[${i}].snapshot`);
+    if (!snapshot.ok) return snapshot;
+    actors.push({ id: id.value, machineId: machine.value, snapshot: snapshot.value });
+  }
+
+  const events: InspectEvent[] = [];
+  for (let i = 0; i < value.events.length; i += 1) {
+    const parsed = parseInspectEvent(value.events[i], `events[${i}]`);
+    if (!parsed.ok) return parsed;
+    events.push(parsed.value);
+  }
+
+  return { ok: true, value: { machines, actors, events } };
+}
+
+function parseSnapshotView(value: unknown, path: string): Result<SnapshotView, ParseError> {
+  if (!isRecord(value)) return fail(path, "expected an object");
+  if (!Array.isArray(value.active)) return fail(`${path}.active`, "expected an array");
+  if (!isRecord(value.context)) return fail(`${path}.context`, "expected an object");
+  if (!Array.isArray(value.tags)) return fail(`${path}.tags`, "expected an array");
+  if (value.value === undefined) return fail(`${path}.value`, "expected a state value");
+  const active = value.active.filter((entry): entry is string => typeof entry === "string");
+  if (active.length !== value.active.length) return fail(`${path}.active`, "expected string paths");
+  const tags = value.tags.filter((entry): entry is string => typeof entry === "string");
+  if (tags.length !== value.tags.length) return fail(`${path}.tags`, "expected string tags");
+  const body = {
+    value: value.value as SnapshotView["value"],
+    active,
+    context: value.context,
+    tags,
+  };
+  if (value.status === "active") return { ok: true, value: { ...body, status: "active" } };
+  if (value.status === "done") return { ok: true, value: { ...body, status: "done", output: value.output } };
+  if (value.status === "error") {
+    if (typeof value.error !== "string") return fail(`${path}.error`, "expected a string");
+    return { ok: true, value: { ...body, status: "error", error: value.error } };
+  }
+  return fail(`${path}.status`, "expected active, done, or error");
+}
+
+function parseInspectEvent(value: unknown, path: string): Result<InspectEvent, ParseError> {
+  if (!isRecord(value)) return fail(path, "expected an object");
+  const seq = parseCount(value.seq, `${path}.seq`);
+  if (!seq.ok) return seq;
+  if (seq.value === undefined) return fail(`${path}.seq`, "expected a whole number");
+  const at = parseCount(value.at, `${path}.at`);
+  if (!at.ok) return at;
+  if (at.value === undefined) return fail(`${path}.at`, "expected a whole number");
+  const actor = parseActorId(value.actorId, `${path}.actorId`);
+  if (!actor.ok) return actor;
+
+  if (value.kind === "actor") {
+    const machine = parseMachineId(value.machineId, `${path}.machineId`);
+    if (!machine.ok) return machine;
+    const snapshot = parseSnapshotView(value.snapshot, `${path}.snapshot`);
+    if (!snapshot.ok) return snapshot;
+    return {
+      ok: true,
+      value: {
+        kind: "actor",
+        seq: seq.value,
+        at: at.value,
+        actorId: actor.value,
+        machineId: machine.value,
+        snapshot: snapshot.value,
+      },
+    };
+  }
+  if (value.kind === "snapshot") {
+    const snapshot = parseSnapshotView(value.snapshot, `${path}.snapshot`);
+    if (!snapshot.ok) return snapshot;
+    return {
+      ok: true,
+      value: {
+        kind: "snapshot",
+        seq: seq.value,
+        at: at.value,
+        actorId: actor.value,
+        snapshot: snapshot.value,
+      },
+    };
+  }
+  if (value.kind === "event") {
+    if (!isRecord(value.event)) return fail(`${path}.event`, "expected an object");
+    const type = value.event.type;
+    if (typeof type !== "string" || type.trim().length === 0) {
+      return fail(`${path}.event.type`, "expected a non-empty string");
+    }
+    let source: ActorId | null = null;
+    if (value.source !== null && value.source !== undefined) {
+      const parsed = parseActorId(value.source, `${path}.source`);
+      if (!parsed.ok) return parsed;
+      source = parsed.value;
+    }
+    return {
+      ok: true,
+      value: {
+        kind: "event",
+        seq: seq.value,
+        at: at.value,
+        actorId: actor.value,
+        event: { ...value.event, type },
+        source,
+      },
+    };
+  }
+  return fail(`${path}.kind`, "expected actor, event, or snapshot");
 }
 
 function parseMachineId(raw: unknown, path: string): Result<MachineId, ParseError> {

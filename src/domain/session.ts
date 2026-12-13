@@ -224,6 +224,52 @@ function appended(events: readonly InspectEvent[], next: InspectEvent[]): Inspec
   return all.length > INSPECT_LIMIT ? all.slice(-INSPECT_LIMIT) : all;
 }
 
+/** Portable Session: configs, live actors, and the inspect trail. No compiled machines. */
+export type SessionWire = {
+  readonly machines: readonly MachineSummary[];
+  readonly actors: readonly LiveActor[];
+  readonly events: readonly InspectEvent[];
+};
+
+export type FromWireError =
+  | RegisterMachineError
+  | ErrorOf<"machine_missing">
+  | ErrorOf<"actor_conflict">;
+
+export function toWire(session: Session): SessionWire {
+  return {
+    machines: listMachines(session),
+    actors: listActors(session),
+    events: getInspectEvents(session),
+  };
+}
+
+/**
+ * Rebuild a Session from a wire value. Machines are recompiled; actors and events
+ * are restored as-is so entry actions do not run again.
+ */
+export function fromWire(wire: SessionWire): Result<Session, FromWireError> {
+  let session = emptySession();
+  for (const machine of wire.machines) {
+    const registered = registerMachine(session, { id: machine.id, config: machine.config });
+    if (!registered.ok) return registered;
+    session = registered.value.session;
+  }
+  const actors = new Map<ActorId, LiveActor>();
+  for (const actor of wire.actors) {
+    if (!session.machines.has(actor.machineId)) {
+      return err({ code: "machine_missing", machineId: actor.machineId });
+    }
+    if (actors.has(actor.id)) {
+      return err({ code: "actor_conflict", actorId: actor.id, machineId: actor.machineId });
+    }
+    actors.set(actor.id, actor);
+  }
+  const events =
+    wire.events.length > INSPECT_LIMIT ? wire.events.slice(-INSPECT_LIMIT) : [...wire.events];
+  return ok({ ...session, actors, events });
+}
+
 function ok<T>(value: T): Ok<T> {
   return { ok: true, value };
 }
