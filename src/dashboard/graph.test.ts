@@ -93,7 +93,7 @@ test("projectFloor highlights the live actor state and builds a trail", () => {
   expect(floor.activeState).toBe("green");
   expect(floor.active.has("green")).toBe(true);
   expect(floor.graph?.nodes.some((node) => node.id === "green")).toBe(true);
-  expect(floor.trail.some((line) => line.text === "NEXT")).toBe(true);
+  expect(floor.trail.some((line) => line.text.startsWith("NEXT →"))).toBe(true);
   expect(floor.trail.at(-1)?.text).toContain("green");
 });
 
@@ -144,6 +144,18 @@ test("projectFloor shows the most recently active actor by default", () => {
   expect(floor.actor?.id).toBe(actorId("disciple"));
   expect(floor.machine?.id).toBe(machineId("condition"));
   expect(floor.activeState).toBe("resting");
+
+  const pinned = projectFloor(
+    [
+      { id: machineId("light"), config: light },
+      { id: machineId("condition"), config: condition },
+    ],
+    [...session.actors.values()],
+    session.events,
+    actorId("lamp"),
+  );
+  expect(pinned.actor?.id).toBe(actorId("lamp"));
+  expect(pinned.activeState).toBe("yellow");
 });
 
 const toggle: MachineConfig = {
@@ -235,6 +247,41 @@ test("projectFloor draws the run machine with no actor and defaults to the newes
   expect(selected.selectedRun?.seq).toBe(2);
   expect(selected.cexStates.size).toBe(0);
   expect(selected.cexEdges.size).toBe(0);
+});
+
+test("trailOf merges an event with the snapshot it caused", () => {
+  const snap = (value: string) => ({
+    status: "active" as const,
+    value,
+    active: [value],
+    context: {},
+    tags: [],
+  });
+  const events: InspectEvent[] = [
+    { kind: "actor", seq: 1, at: 1, actorId: actorId("a1"), machineId: machineId("condition"), snapshot: snap("fit") },
+    { kind: "event", seq: 2, at: 2, actorId: actorId("a1"), event: { type: "WEAR" }, source: null },
+    { kind: "snapshot", seq: 3, at: 2, actorId: actorId("a1"), snapshot: snap("resting") },
+    { kind: "event", seq: 4, at: 3, actorId: actorId("a1"), event: { type: "REST" }, source: null },
+    { kind: "snapshot", seq: 5, at: 3, actorId: actorId("a1"), snapshot: snap("fit") },
+  ];
+  const lines = trailOf(events);
+  expect(lines.map((line) => line.text)).toEqual(["actor a1 · fit", "WEAR → resting", "REST → fit"]);
+  expect(lines.map((line) => line.kind)).toEqual(["actor", "event", "event"]);
+  expect(lines.map((line) => line.seq)).toEqual([1, 3, 5]);
+});
+
+test("layoutGraph separates parallel and reverse edge labels", () => {
+  const dup: MachineConfig = {
+    id: "dup",
+    initial: "a",
+    states: {
+      a: { on: { X: "b", Y: "b" } },
+      b: { on: { Z: "a" } },
+    },
+  };
+  const graph = layoutGraph(dup);
+  expect(new Set(graph.edges.map((edge) => edge.d)).size).toBe(3);
+  expect(new Set(graph.edges.map((edge) => edge.text.y)).size).toBe(3);
 });
 
 test("trailOf keeps the newest lines within the limit", () => {

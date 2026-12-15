@@ -61,7 +61,7 @@ const BOX = { w: 128, h: 48 } as const;
 const COL_GAP = 196;
 const ROW_GAP = 108;
 const PAD_X = 96;
-const PAD_Y = 88;
+const PAD_Y = 56;
 
 /** Pure graph layout from a machine config. Flat machines only for PR-3. */
 export function layoutGraph(config: MachineConfig): FloorGraph {
@@ -104,11 +104,18 @@ export function layoutGraph(config: MachineConfig): FloorGraph {
   const width = Math.max(PAD_X * 2 + Math.max(layers.length - 1, 0) * COL_GAP, 420);
   const height = PAD_Y * 2 + Math.max(0, tallestColumn - 1) * ROW_GAP + (hasStar ? 96 : 0);
 
+  const laneCounts = new Map<string, number>();
   return {
     viewBox: `0 0 ${width} ${height}`,
     box: BOX,
     nodes,
-    edges: edges.map((edge) => traceEdge({ nodes, box: BOX }, edge)),
+    edges: edges.map((edge) => {
+      const pair =
+        edge.from <= edge.to ? `${edge.from}->${edge.to}` : `${edge.to}->${edge.from}`;
+      const lane = laneCounts.get(pair) ?? 0;
+      laneCounts.set(pair, lane + 1);
+      return traceEdge({ nodes, box: BOX }, edge, lane);
+    }),
     initial,
   };
 }
@@ -137,8 +144,21 @@ export function activeStateId(snapshot: SnapshotView | null | undefined): string
 
 export function trailOf(events: readonly InspectEvent[], limit = 24): TrailLine[] {
   const lines: TrailLine[] = [];
-  for (const event of events) {
-    if (event.kind === "test_run") continue;
+  for (let index = 0; index < events.length; index += 1) {
+    const event = events[index];
+    if (!event || event.kind === "test_run") continue;
+    const next = events[index + 1];
+    if (event.kind === "event" && next?.kind === "snapshot" && next.actorId === event.actorId) {
+      lines.push({
+        seq: next.seq,
+        at: next.at,
+        kind: "event",
+        actorId: event.actorId,
+        text: `${event.event.type} → ${formatValue(next.snapshot.value)}`,
+      });
+      index += 1;
+      continue;
+    }
     lines.push({
       seq: event.seq,
       at: event.at,
@@ -308,21 +328,25 @@ type Side = "top" | "right" | "bottom" | "left";
 function traceEdge(
   graph: { nodes: readonly GraphNode[]; box: { w: number; h: number } },
   edge: MachineEdge,
+  lane = 0,
 ): TracedEdge {
   const from = nodeById(graph.nodes, edge.from);
   const to = nodeById(graph.nodes, edge.to);
   const leave: Side = from.x <= to.x ? "right" : "left";
   const enter: Side = from.x <= to.x ? "left" : "right";
-  const lift = from.y === to.y ? -36 : from.y < to.y ? 28 : -28;
+  const baseLift = from.y === to.y ? -36 : from.y < to.y ? 28 : -28;
+  const lift = baseLift * (1 + lane * 0.65);
   const start = place(from, leave, graph.box);
   const end = place(to, enter, graph.box);
   const control = {
     x: (start.x + end.x) / 2 + (Math.abs(end.x - start.x) < 8 ? lift : 0),
     y: (start.y + end.y) / 2 + (Math.abs(end.x - start.x) >= 8 ? lift : 0),
   };
+  const t = lane === 0 ? 0.5 : 0.3;
+  const u = 1 - t;
   const peak = {
-    x: 0.25 * start.x + 0.5 * control.x + 0.25 * end.x,
-    y: 0.25 * start.y + 0.5 * control.y + 0.25 * end.y,
+    x: u * u * start.x + 2 * u * t * control.x + t * t * end.x,
+    y: u * u * start.y + 2 * u * t * control.y + t * t * end.y,
   };
   const round = (value: number) => Math.round(value * 10) / 10;
   return {

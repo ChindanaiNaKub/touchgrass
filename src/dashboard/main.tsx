@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { InspectEvent, LiveActor, MachineSummary } from "../domain/session.ts";
 import {
+  activeStateId,
   projectFloor,
   type FloorGraph,
   type TestRunEvent,
@@ -19,11 +20,12 @@ function App() {
   const session = useSession();
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
   const [seenRunId, setSeenRunId] = useState<string | null>(null);
+  const [selectedActorId, setSelectedActorId] = useState<string | null>(null);
   const floor = projectFloor(
     session.machines,
     session.actors,
     session.events,
-    undefined,
+    selectedActorId ?? undefined,
     selectedRunId ?? undefined,
   );
   const newestRunId = floor.runs[0]?.id ?? null;
@@ -37,27 +39,82 @@ function App() {
 
   const connected = session.connected;
   const run = floor.selectedRun;
-  const meta = !connected
-    ? (session.error ?? "Connecting…")
-    : run
-      ? `${String(run.machineId)} · ${run.tool} · ${run.result.ok ? "passed" : "failed"}` +
-        (floor.actor ? ` · ${floor.actor.id} · ${floor.activeState ?? "—"}` : "")
-      : floor.actor
-        ? `${floor.actor.machineId} · ${floor.actor.id} · ${floor.activeState ?? "—"}`
-        : "Waiting for an actor";
+  const statusText = !connected ? (session.error ?? "Connecting…") : null;
+  const isRunPreview = Boolean(
+    run && floor.machine && String(floor.machine.id) === String(run.machineId) &&
+      String(floor.actor?.machineId ?? "") !== String(run.machineId),
+  );
 
   return (
     <main className="page" data-active-state={floor.activeState ?? ""}>
-      <p className="brand">TouchGrass</p>
-      <p className="lede">
-        Local machine floor. Drive an actor over MCP or HTTP and watch the live state and trail
-        update here.
-      </p>
-      <p className={`meta${connected ? "" : " status-error"}`}>{meta}</p>
+      <header className="statusbar">
+        <span className="dot" data-live={connected ? "true" : "false"} aria-hidden="true" />
+        <p className="wordmark">TouchGrass</p>
+        {statusText ? (
+          <span className="status-text status-error">{statusText}</span>
+        ) : session.actors.length > 0 ? (
+          <>
+            <label className="actor-picker">
+              Actor
+              <select
+                aria-label="Actor"
+                value={selectedActorId ?? ""}
+                onChange={(change) => setSelectedActorId(change.target.value || null)}
+              >
+                <option value="">Follow latest</option>
+                {session.actors.map((actor) => (
+                  <option key={actor.id} value={String(actor.id)}>
+                    {actor.id} · {actor.machineId} ·{" "}
+                    {activeStateId(actor.snapshot) ?? actor.snapshot.status}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {floor.actor ? (
+              <span className="chip">
+                Actor <strong>{floor.actor.id}</strong>
+              </span>
+            ) : null}
+            <span className="chip">
+              State <strong>{floor.activeState ?? "—"}</strong>
+            </span>
+            {run ? (
+              <span className="chip">
+                Run {run.tool} <strong>{run.result.ok ? "passed" : "failed"}</strong>
+              </span>
+            ) : null}
+          </>
+        ) : (
+          <span className="status-text">
+            Waiting for an actor. Register a machine, then create an actor.
+          </span>
+        )}
+      </header>
 
       <section className="floor">
         <div className="panel panel-machine">
-          <h2>Machine</h2>
+          <div className="panel-head">
+            <h2>Machine</h2>
+            {floor.machine ? (
+              <p className="panel-note">
+                {String(floor.machine.id)}
+                {isRunPreview ? " · run preview" : ""}
+              </p>
+            ) : null}
+            {floor.graph ? (
+              <ul className="legend" aria-label="Legend">
+                <li>
+                  <span className="swatch swatch-active" aria-hidden="true" /> Active
+                </li>
+                <li>
+                  <span className="swatch swatch-initial" aria-hidden="true" /> Initial
+                </li>
+                <li>
+                  <span className="swatch swatch-cex" aria-hidden="true" /> Counterexample
+                </li>
+              </ul>
+            ) : null}
+          </div>
           {floor.graph ? (
             <GraphView
               graph={floor.graph}
@@ -79,12 +136,14 @@ function App() {
               onSelect={(id) => setSelectedRunId(id)}
             />
           ) : (
-            <p className="empty">No test runs yet.</p>
+            <p className="hint">
+              No runs yet. Run <code>property_test</code> or <code>test_paths</code> over MCP.
+            </p>
           )}
         </div>
         <div className="panel panel-trail">
           <h2>Trail</h2>
-          {floor.trail.length > 0 ? <TrailView lines={floor.trail} /> : <p className="empty">No events yet.</p>}
+          {floor.trail.length > 0 ? <TrailView lines={floor.trail} /> : <p className="hint">No events yet.</p>}
         </div>
       </section>
     </main>
@@ -172,6 +231,30 @@ function GraphView({
   return (
     <div className="graph-card">
       <svg className="graph" viewBox={graph.viewBox} role="img" aria-label="Machine graph">
+        <defs>
+          <marker
+            id="arrow"
+            viewBox="0 0 8 8"
+            refX="7"
+            refY="4"
+            markerWidth="7"
+            markerHeight="7"
+            orient="auto-start-reverse"
+          >
+            <path d="M0 0L8 4L0 8z" fill="#3e6b4f" />
+          </marker>
+          <marker
+            id="arrow-cex"
+            viewBox="0 0 8 8"
+            refX="7"
+            refY="4"
+            markerWidth="7"
+            markerHeight="7"
+            orient="auto-start-reverse"
+          >
+            <path d="M0 0L8 4L0 8z" fill="#8c2f24" />
+          </marker>
+        </defs>
         {graph.edges.map((edge) => {
           const isCex = cexEdges.has(edge.key);
           return (
@@ -180,6 +263,7 @@ function GraphView({
                 className={`edge${isCex ? " cex" : ""}`}
                 data-cex={isCex ? "true" : "false"}
                 d={edge.d}
+                markerEnd={`url(#${isCex ? "arrow-cex" : "arrow"})`}
               />
               <text
                 className={`edge-label${isCex ? " cex" : ""}`}
@@ -242,7 +326,7 @@ function TrailView({ lines }: { lines: readonly TrailLine[] }) {
     <ol className="trail">
       {[...lines].reverse().map((line) => (
         <li key={line.seq} data-kind={line.kind} data-newest={line.seq === newest ? "true" : "false"}>
-          <span className="kind">{line.kind}</span>
+          <span className="seq">#{line.seq}</span>
           <span className="text">{line.text}</span>
         </li>
       ))}
