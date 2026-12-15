@@ -103,8 +103,8 @@ xstate 6). Example good/bad SUTs live under `src/test-model/examples/`.
 
 ## Connect MCP
 
-Point an MCP client at `bun run mcp`. Keep `bun run dev` running in another process.
-Override the session URL with `TOUCHGRASS_URL` when the server is not on 8787.
+See [Connect a coding agent to TouchGrass with MCP](docs/mcp.md) for the config to paste into Cursor or Claude Desktop.
+It also gives a `tools/list` check and a first `register_machine` call.
 
 Tools:
 
@@ -118,21 +118,6 @@ Tools:
 | `get_inspect_events` | `{ since?, limit?, actorId? }` → inspect trail |
 | `test_paths` | `{ machineId, sutModule, kind? }` → path coverage or counterexample |
 | `property_test` | `{ machineId, sutModule, numberOfRuns?, … }` → coverage or shrunk counterexample |
-
-Example MCP config:
-
-```json
-{
-  "mcpServers": {
-    "touchgrass": {
-      "command": "bun",
-      "args": ["run", "mcp"],
-      "cwd": "/path/to/touchgrass",
-      "env": { "TOUCHGRASS_URL": "http://127.0.0.1:8787" }
-    }
-  }
-}
-```
 
 ## Local persistence
 
