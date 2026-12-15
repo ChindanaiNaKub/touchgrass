@@ -198,9 +198,17 @@ export function projectFloor(
   actorId?: string,
   runId?: string,
 ): FloorProjection {
+  const latest = events.reduce<InspectEvent | null>(
+    (best, event) =>
+      "actorId" in event && (!best || event.seq > best.seq) ? event : best,
+    null,
+  );
   const actor =
     (actorId ? actors.find((entry) => entry.id === actorId) : undefined) ??
-    actors[0] ??
+    (latest && "actorId" in latest
+      ? actors.find((entry) => entry.id === latest.actorId)
+      : undefined) ??
+    actors.at(-1) ??
     null;
   const runs = testRunsOf(events);
   const selectedRun =
