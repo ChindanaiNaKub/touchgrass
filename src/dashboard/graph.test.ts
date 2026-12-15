@@ -97,6 +97,55 @@ test("projectFloor highlights the live actor state and builds a trail", () => {
   expect(floor.trail.at(-1)?.text).toContain("green");
 });
 
+test("projectFloor shows the most recently active actor by default", () => {
+  const condition: MachineConfig = {
+    id: "condition",
+    initial: "fit",
+    states: {
+      fit: { on: { WEAR: "resting", INJURE: "injured" } },
+      resting: { on: { INJURE: "injured", REST: "fit" } },
+      injured: { on: { REST: "fit" } },
+    },
+  };
+  let session = emptySession();
+  const regLight = registerMachine(session, { id: machineId("light"), config: light });
+  if (!regLight.ok) throw new Error("register light");
+  session = regLight.value.session;
+  const lamp = createActor(session, { machineId: machineId("light"), id: actorId("lamp") });
+  if (!lamp.ok) throw new Error("create lamp");
+  session = lamp.value.session;
+  const moved = send(session, actorId("lamp"), { type: "NEXT" });
+  if (!moved.ok) throw new Error("send lamp");
+  session = moved.value.session;
+  const regCondition = registerMachine(session, {
+    id: machineId("condition"),
+    config: condition,
+  });
+  if (!regCondition.ok) throw new Error("register condition");
+  session = regCondition.value.session;
+  const disciple = createActor(session, {
+    machineId: machineId("condition"),
+    id: actorId("disciple"),
+  });
+  if (!disciple.ok) throw new Error("create disciple");
+  session = disciple.value.session;
+  const worn = send(session, actorId("disciple"), { type: "WEAR" });
+  if (!worn.ok) throw new Error("send disciple");
+  session = worn.value.session;
+
+  const floor = projectFloor(
+    [
+      { id: machineId("light"), config: light },
+      { id: machineId("condition"), config: condition },
+    ],
+    [...session.actors.values()],
+    session.events,
+  );
+  expect(floor.actor?.id).toBe(actorId("disciple"));
+  expect(floor.machine?.id).toBe(machineId("condition"));
+  expect(floor.activeState).toBe("resting");
+});
+
 const toggle: MachineConfig = {
   id: "toggle",
   initial: "off",
