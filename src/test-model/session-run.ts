@@ -6,6 +6,9 @@ import type { TestModelError, TestModelResult } from "./types.ts";
 
 export type SessionFetch = () => Promise<{ ok: boolean; body: unknown }>;
 
+/** Posts one finished run to the session server. Failures never change the test outcome. */
+export type TestRunRecorder = (body: unknown) => Promise<{ ok: boolean; body: unknown }>;
+
 export type PathsArgs = {
   readonly machineId: string;
   readonly sutModule: string;
@@ -62,35 +65,51 @@ function toToolBody(result: TestModelResult): { ok: boolean; body: unknown } {
   return { ok: false, body: { error: result.error } };
 }
 
+async function record(
+  recordTestRun: TestRunRecorder | undefined,
+  machineId: string,
+  tool: "test_paths" | "property_test",
+  result: TestModelResult,
+): Promise<void> {
+  if (!recordTestRun) return;
+  try {
+    await recordTestRun({ id: crypto.randomUUID(), machineId, tool, result });
+  } catch {
+    // Best effort. A failed write-back must not fail or rewrite the test outcome.
+  }
+}
+
 export async function runPathsAgainstSession(
   fetchSession: SessionFetch | undefined,
   args: PathsArgs,
+  recordTestRun?: TestRunRecorder,
 ): Promise<{ ok: boolean; body: unknown }> {
   const resolved = await resolveConfig(fetchSession, args);
   if (!resolved.ok) return toToolBody(resolved);
-  return toToolBody(
-    await testPathsFromConfig({
-      config: resolved.config,
-      sutModule: args.sutModule,
-      kind: args.kind,
-    }),
-  );
+  const result = await testPathsFromConfig({
+    config: resolved.config,
+    sutModule: args.sutModule,
+    kind: args.kind,
+  });
+  await record(recordTestRun, args.machineId, "test_paths", result);
+  return toToolBody(result);
 }
 
 export async function runPropertyAgainstSession(
   fetchSession: SessionFetch | undefined,
   args: PropertyArgs,
+  recordTestRun?: TestRunRecorder,
 ): Promise<{ ok: boolean; body: unknown }> {
   const resolved = await resolveConfig(fetchSession, args);
   if (!resolved.ok) return toToolBody(resolved);
-  return toToolBody(
-    await propertyTestFromConfig({
-      config: resolved.config,
-      sutModule: args.sutModule,
-      numberOfRuns: args.numberOfRuns,
-      maxLength: args.maxLength,
-      eventTypes: args.eventTypes,
-      seed: args.seed,
-    }),
-  );
+  const result = await propertyTestFromConfig({
+    config: resolved.config,
+    sutModule: args.sutModule,
+    numberOfRuns: args.numberOfRuns,
+    maxLength: args.maxLength,
+    eventTypes: args.eventTypes,
+    seed: args.seed,
+  });
+  await record(recordTestRun, args.machineId, "property_test", result);
+  return toToolBody(result);
 }

@@ -1,6 +1,7 @@
 import type { AnyStateMachine } from "xstate";
+import type { TestModelResult } from "../test-model/types.ts";
 import { initialState, stepFrom } from "./actors.ts";
-import { newActorId, type ActorId, type MachineId } from "./ids.ts";
+import { newActorId, newTestRunId, type ActorId, type MachineId, type TestRunId } from "./ids.ts";
 import { compileMachine, type MachineConfig } from "./machine.ts";
 import type { ActorEvent, SnapshotView } from "./snapshot.ts";
 
@@ -51,6 +52,15 @@ export type InspectEvent =
       readonly at: number;
       readonly actorId: ActorId;
       readonly snapshot: SnapshotView;
+    }
+  | {
+      readonly kind: "test_run";
+      readonly seq: number;
+      readonly at: number;
+      readonly id: TestRunId;
+      readonly machineId: MachineId;
+      readonly tool: TestRunTool;
+      readonly result: TestModelResult;
     };
 
 export type Session = {
@@ -95,6 +105,17 @@ export type ParseError = ErrorOf<"bad_input">;
 export type RegisterMachineError = ErrorOf<"machine_invalid" | "machine_exists">;
 export type CreateActorError = ErrorOf<"machine_missing" | "actor_conflict">;
 export type SendError = ErrorOf<"actor_missing" | "machine_missing" | "actor_inactive" | "event_not_handled">;
+export type RecordTestRunError = ErrorOf<"machine_missing">;
+
+export type TestRunTool = "test_paths" | "property_test";
+
+export type RecordTestRunInput = {
+  /** Omit and the domain generates one. Supply it to make retries idempotent. */
+  readonly id?: TestRunId;
+  readonly machineId: MachineId;
+  readonly tool: TestRunTool;
+  readonly result: TestModelResult;
+};
 
 export type RegisterMachineInput = { readonly id: MachineId; readonly config: MachineConfig };
 
@@ -189,6 +210,32 @@ export function send(
   return ok({ session: { ...session, actors, events: appended(session.events, events) }, snapshot });
 }
 
+export function recordTestRun(
+  session: Session,
+  input: RecordTestRunInput,
+  clock: Clock = systemClock,
+): Result<{ session: Session; event: Extract<InspectEvent, { kind: "test_run" }> }, RecordTestRunError> {
+  if (!session.machines.has(input.machineId)) {
+    return err({ code: "machine_missing", machineId: input.machineId });
+  }
+  const id = input.id ?? newTestRunId();
+  const existing = session.events.find(
+    (event): event is Extract<InspectEvent, { kind: "test_run" }> =>
+      event.kind === "test_run" && event.id === id,
+  );
+  if (existing) return ok({ session, event: existing });
+  const event: Extract<InspectEvent, { kind: "test_run" }> = {
+    kind: "test_run",
+    seq: nextSeq(session),
+    at: clock.now(),
+    id,
+    machineId: input.machineId,
+    tool: input.tool,
+    result: input.result,
+  };
+  return ok({ session: { ...session, events: appended(session.events, [event]) }, event });
+}
+
 export function getSnapshot(session: Session, actorId: ActorId): Result<SnapshotView, ErrorOf<"actor_missing">> {
   const actor = session.actors.get(actorId);
   if (!actor) return err({ code: "actor_missing", actorId });
@@ -213,7 +260,7 @@ export function listMachines(session: Session): MachineSummary[] {
 export function getInspectEvents(session: Session, query: InspectQuery = {}): InspectEvent[] {
   const filtered = session.events.filter(
     (event) =>
-      (query.actorId === undefined || event.actorId === query.actorId) &&
+      (query.actorId === undefined || ("actorId" in event && event.actorId === query.actorId)) &&
       (query.since === undefined || event.seq > query.since),
   );
   return query.limit === undefined ? filtered : filtered.slice(0, query.limit);

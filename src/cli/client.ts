@@ -110,7 +110,9 @@ export function createSessionClient(baseUrl?: string): SessionClient {
       return { ok: true, body: { events: result.body.events } };
     },
     getSession,
-    testPaths: (args) => runPathsAgainstSession(getSession, args),
-    propertyTest: (args) => runPropertyAgainstSession(getSession, args),
+    testPaths: (args) =>
+      runPathsAgainstSession(getSession, args, (body) => post("/api/record_test_run", body)),
+    propertyTest: (args) =>
+      runPropertyAgainstSession(getSession, args, (body) => post("/api/record_test_run", body)),
   };
 }

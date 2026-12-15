@@ -1,8 +1,9 @@
 import { expect, test } from "bun:test";
-import { actorId, machineId } from "./ids.ts";
+import { actorId, machineId, testRunId } from "./ids.ts";
 import {
   parseCreateActorInput,
   parseInspectQuery,
+  parseRecordTestRunInput,
   parseRegisterMachineInput,
   parseSendInput,
 } from "./parse.ts";
@@ -72,6 +73,125 @@ test("send input keeps the whole event payload", () => {
   const noActor = parseSendInput({ event: { type: "NEXT" } });
   expect(noActor.ok).toBe(false);
   if (!noActor.ok && noActor.error.code === "bad_input") expect(noActor.error.path).toBe("actorId");
+});
+
+test("test run input keeps a passing coverage result", () => {
+  const parsed = parseRecordTestRunInput({
+    id: "run-1",
+    machineId: "toggle",
+    tool: "property_test",
+    result: { ok: true, coverage: { paths: 0, states: ["off"], transitions: [], runs: 20 } },
+  });
+  expect(parsed.ok).toBe(true);
+  if (parsed.ok) {
+    expect(parsed.value.id).toBe(testRunId("run-1"));
+    expect(parsed.value.machineId).toBe(machineId("toggle"));
+    expect(parsed.value.result).toEqual({
+      ok: true,
+      coverage: { paths: 0, states: ["off"], transitions: [], runs: 20 },
+    });
+  }
+
+  const generated = parseRecordTestRunInput({
+    machineId: "toggle",
+    tool: "test_paths",
+    result: { ok: true, coverage: { paths: 2, states: [], transitions: [] } },
+  });
+  expect(generated.ok).toBe(true);
+  if (generated.ok) expect(generated.value.id).toBeUndefined();
+});
+
+test("test run input keeps a counterexample with its payload", () => {
+  const parsed = parseRecordTestRunInput({
+    machineId: "toggle",
+    tool: "property_test",
+    result: {
+      ok: false,
+      error: {
+        code: "counterexample",
+        events: [{ type: "TOGGLE" }],
+        expected: "on",
+        actual: "off",
+      },
+    },
+  });
+  expect(parsed.ok).toBe(true);
+  if (parsed.ok) {
+    expect(parsed.value.result).toEqual({
+      ok: false,
+      error: {
+        code: "counterexample",
+        events: [{ type: "TOGGLE" }],
+        expected: "on",
+        actual: "off",
+      },
+    });
+  }
+});
+
+test("test run input rejects a counterexample without its payload", () => {
+  const cases: Array<[unknown, string]> = [
+    [
+      {
+        machineId: "toggle",
+        tool: "property_test",
+        result: { ok: false, error: { code: "counterexample", events: [{ type: "TOGGLE" }] } },
+      },
+      "result.error.expected",
+    ],
+    [
+      {
+        machineId: "toggle",
+        tool: "property_test",
+        result: {
+          ok: false,
+          error: { code: "counterexample", events: [{ type: "TOGGLE" }], expected: "on" },
+        },
+      },
+      "result.error.actual",
+    ],
+    [
+      {
+        machineId: "toggle",
+        tool: "property_test",
+        result: {
+          ok: false,
+          error: { code: "counterexample", expected: "on", actual: "off" },
+        },
+      },
+      "result.error.events",
+    ],
+  ];
+  for (const [value, path] of cases) {
+    const parsed = parseRecordTestRunInput(value);
+    expect(parsed.ok).toBe(false);
+    if (!parsed.ok && parsed.error.code === "bad_input") expect(parsed.error.path).toBe(path);
+  }
+});
+
+test("test run input rejects wrong tool, machine, and result shapes", () => {
+  const cases: Array<[unknown, string]> = [
+    [{ tool: "test_paths", result: { ok: true, coverage: { paths: 0, states: [], transitions: [] } } }, "machineId"],
+    [
+      { machineId: "toggle", tool: "nope", result: { ok: true, coverage: { paths: 0, states: [], transitions: [] } } },
+      "tool",
+    ],
+    [{ machineId: "toggle", tool: "test_paths" }, "result"],
+    [{ machineId: "toggle", tool: "test_paths", result: { ok: "yes" } }, "result.ok"],
+    [
+      { machineId: "toggle", tool: "test_paths", result: { ok: true, coverage: { paths: "2", states: [], transitions: [] } } },
+      "result.coverage.paths",
+    ],
+    [
+      { machineId: "toggle", tool: "test_paths", result: { ok: false, error: { code: "wat" } } },
+      "result.error.code",
+    ],
+  ];
+  for (const [value, path] of cases) {
+    const parsed = parseRecordTestRunInput(value);
+    expect(parsed.ok).toBe(false);
+    if (!parsed.ok && parsed.error.code === "bad_input") expect(parsed.error.path).toBe(path);
+  }
 });
 
 test("inspect query accepts empty, and rejects a non number count", () => {
