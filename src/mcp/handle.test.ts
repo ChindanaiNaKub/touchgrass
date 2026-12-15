@@ -24,6 +24,18 @@ function deps(overrides: Partial<McpDeps> = {}): McpDeps {
   };
 }
 
+test("ndjson lines parse and encode back as lines", async () => {
+  const line = new TextEncoder().encode('{"jsonrpc":"2.0","id":1,"method":"tools/list"}\n{"jsonrpc":"2.0","id":2,"me');
+  const taken = takeFrames(line);
+  expect(taken.ndjson).toBe(true);
+  expect(taken.frames).toHaveLength(1);
+  expect(taken.rest.byteLength).toBeGreaterThan(0);
+
+  const reply = new TextDecoder().decode(encodeFrame({ jsonrpc: "2.0", id: 1, result: {} }, true));
+  expect(reply.endsWith("\n")).toBe(true);
+  expect(reply.startsWith("{")).toBe(true);
+});
+
 test("frames round-trip and tools/list names the session tools", async () => {
   const frame = encodeFrame({ jsonrpc: "2.0", id: 1, method: "tools/list" });
   const taken = takeFrames(frame);

@@ -85,15 +85,17 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 if (import.meta.main) {
   let pending = new Uint8Array();
+  let ndjson = false;
   for await (const chunk of Bun.stdin.stream()) {
     const next = new Uint8Array(pending.byteLength + chunk.byteLength);
     next.set(pending, 0);
     next.set(chunk, pending.byteLength);
     const taken = takeFrames(next);
+    ndjson = ndjson || taken.ndjson;
     pending = new Uint8Array(taken.rest);
     for (const frame of taken.frames) {
       const response = await handleMcp(frame, deps);
-      if (response) await Bun.write(Bun.stdout, encodeFrame(response));
+      if (response) await Bun.write(Bun.stdout, encodeFrame(response, ndjson));
     }
   }
 }
