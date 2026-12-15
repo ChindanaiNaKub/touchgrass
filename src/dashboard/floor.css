@@ -207,13 +207,12 @@ body {
   border: 1px solid var(--line);
   border-radius: 18px;
   padding: 12px;
-  overflow: hidden;
+  overflow: auto;
+  max-height: 70vh;
 }
 
 .graph {
   display: block;
-  width: 100%;
-  max-width: 620px;
   margin: 0 auto;
   height: auto;
 }

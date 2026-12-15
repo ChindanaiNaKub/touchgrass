@@ -221,16 +221,34 @@ function GraphView({
 }) {
   useEffect(() => {
     if (!activeState) return;
-    if (!document.querySelector(`[data-state="${activeState}"]`)) return;
+    const node = document.querySelector<SVGElement>(`[data-state="${activeState}"]`);
+    if (!node) return;
     performance.mark("floor-highlight");
     if (performance.getEntriesByName("floor-event-in").at(-1)) {
       performance.measure("floor-event-to-highlight", "floor-event-in", "floor-highlight");
     }
+    const card = node.closest(".graph-card");
+    if (card) {
+      const r = node.getBoundingClientRect();
+      const c = card.getBoundingClientRect();
+      const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+      card.scrollTo({
+        left: card.scrollLeft + r.left - c.left - c.width / 2 + r.width / 2,
+        behavior: reduce ? "auto" : "smooth",
+      });
+    }
   }, [activeState]);
 
+  const graphWidth = Number(graph.viewBox.split(" ")[2]) || 620;
   return (
     <div className="graph-card">
-      <svg className="graph" viewBox={graph.viewBox} role="img" aria-label="Machine graph">
+      <svg
+        className="graph"
+        style={{ width: graphWidth }}
+        viewBox={graph.viewBox}
+        role="img"
+        aria-label="Machine graph"
+      >
         <defs>
           <marker
             id="arrow"
