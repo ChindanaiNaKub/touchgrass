@@ -48,6 +48,19 @@ test("frames round-trip and tools/list names the session tools", async () => {
   expect(names).not.toContain("start_swarm");
 });
 
+test("frames are newline-delimited JSON and partial lines stay in rest", () => {
+  const enc = new TextEncoder();
+  const one = encodeFrame({ jsonrpc: "2.0", id: 1 });
+  expect(new TextDecoder().decode(one)).toBe('{"jsonrpc":"2.0","id":1}\n');
+
+  const joined = new Uint8Array(one.byteLength + 5);
+  joined.set(one, 0);
+  joined.set(enc.encode('{"id"'), one.byteLength);
+  const taken = takeFrames(joined);
+  expect(taken.frames).toEqual([{ jsonrpc: "2.0", id: 1 }]);
+  expect(new TextDecoder().decode(taken.rest)).toBe('{"id"');
+});
+
 test("register_machine happy path and bad input", async () => {
   let posted: unknown = null;
   const called = await handleMcp(
